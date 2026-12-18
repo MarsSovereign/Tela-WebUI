@@ -41,6 +41,7 @@ from studio.schemas import (
     GalleryStarReq,
     PreviewCmdReq,
     PromptItemReq,
+    RenameRecipeReq,
     SaveRecipeReq,
     StorageDedupReq,
 )
@@ -297,6 +298,23 @@ def api_delete_recipe(recipe_id: str) -> dict[str, Any]:
     return {"ok": True, "recipes": BUILTIN_RECIPES + new_list}
 
 
+@router.patch("/api/recipes/{recipe_id}")
+def api_rename_recipe(recipe_id: str, req: RenameRecipeReq) -> dict[str, Any]:
+    """Local: rename a saved recipe (built-in ones keep their names)."""
+    name = req.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="请填写配方名称")
+    if any(b["id"] == recipe_id for b in BUILTIN_RECIPES):
+        raise HTTPException(status_code=400, detail="内置官方配方不能改名")
+    user_list = load_user_recipes()
+    hit = next((r for r in user_list if r.get("id") == recipe_id), None)
+    if hit is None:
+        raise HTTPException(status_code=404, detail="找不到这个配方")
+    hit["name"] = name
+    save_user_recipes(user_list)
+    return {"ok": True, "recipe": hit, "recipes": BUILTIN_RECIPES + user_list}
+
+
 @router.post("/api/recipes/parse-comfy")
 def api_parse_comfy_recipe(req: ComfyParseReq) -> dict[str, Any]:
     cfg = app_attr("load_config", load_config)()
@@ -359,6 +377,7 @@ def api_open_folder() -> dict[str, Any]:
 
 __all__ = [
     "api_delete_recipe",
+    "api_rename_recipe",
     "api_delete_saved_prompt",
     "api_delete_temp_prompt",
     "api_gallery",

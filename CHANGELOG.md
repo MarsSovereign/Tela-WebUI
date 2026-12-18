@@ -7,6 +7,14 @@ The history of upstream Tela Studio up to v0.5.1, which this fork is built on, i
 
 ---
 
+## Unreleased
+
+### Changed
+- **Saved recipes dropdown**: hover a saved recipe to rename or delete it right in the list (no need to select it first); the current recipe is highlighted.
+
+### Fixed
+- Recipes saved since the LoRA on/off switches came in could not be picked or deleted: applying one restored its LoRA switches as if you had clicked them, which cancelled the recipe at once.
+
 ## 2026.12.18
 
 ### Changed

@@ -111,3 +111,13 @@
 .lb-row.on { border-color: var(--accent, #22d3ee); }
 .lb-row input { flex: 1; min-width: 0; }
 .lb-no { width: 22px; height: 22px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px; color: #0f172a; flex: none; }
+
+/* Local: saved-recipe dropdown, rename / delete on hover */
+.crec-pop .ss-list { padding: 4px; max-height: 320px; }
+.crec-item { display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 8px; border-radius: 6px; cursor: pointer; font-size: 12.5px; }
+.crec-item:hover { background: var(--blue-s); }
+.crec-item.cur .crec-name { font-weight: 600; color: var(--blue); }
+.crec-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crec-acts { display: none; gap: 4px; flex: 0 0 auto; }
+.crec-item:hover .crec-acts, .crec-item:focus-within .crec-acts { display: flex; }
+.crec-acts .btn { padding: 2px 8px; font-size: 11.5px; }

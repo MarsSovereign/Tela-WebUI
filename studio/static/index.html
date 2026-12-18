@@ -941,8 +941,7 @@
             <div class="recipe-hover-tip" id="recipeHoverTip">💡 鼠标移到上方流派按钮可查看完整参数说明与适用场景；不选流派时可直接在下方手动调参，防呆引擎将自动拦截冲突组合。</div>
             <div class="custom-recipe-row hidden" id="customRecipeWrap">
               <span class="sub" style="white-space:nowrap;color:#1E40AF;font-weight:600;">自定义/导入配方：</span>
-              <select id="customRecipeSel" style="flex:1;padding:5px 8px;font-size:12px;" onchange="if(this.value)applyRecipe(this.value)"></select>
-              <button class="btn btn-sm btn-red" onclick="deleteSelectedCustomRecipe()">删除</button>
+              <button type="button" class="ss-btn" id="customRecipeBtn" style="padding:5px 26px 5px 8px;font-size:12px;" onclick="toggleCustomRecipeMenu(event)"></button>
             </div>
           </div>
           <div class="g2">

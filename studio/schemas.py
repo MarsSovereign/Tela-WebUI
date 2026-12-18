@@ -320,6 +320,10 @@ class SaveRecipeReq(MigratedModel):
     params: dict[str, Any]
 
 
+class RenameRecipeReq(MigratedModel):  # Local
+    name: str
+
+
 class PromptItemReq(MigratedModel):
     kind: str = "video"  # video | swap | image
     text: str = ""

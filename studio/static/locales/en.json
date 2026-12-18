@@ -1717,7 +1717,7 @@
   "自动滑窗 (推荐)": "Auto (Recommended)",
   "yuv420p (通用兼容)": "yuv420p (Common)",
   "可选扩展：副 LoRA · pi-H3 DWD 适配器 · 视频 VAE 编码/解码精度": "LoRA, DWD & VAE",
-  "选择已保存的自定义 / ComfyUI 配方": "Select Recipe",
+  "选择已保存的自定义 / ComfyUI 配方": "Pick a saved custom / ComfyUI recipe",
   "自定义 / 导入配方：": "Saved Recipes:",
   "无LoRA 电影质感": "Cinematic · No LoRA",
   "不柔化时只编码一次": "With blur off, the source video is encoded once.",
@@ -6003,5 +6003,13 @@
   "超分前后并排导出成一个 MP4 / PNG（Shift+点击改成上下排）": "Export before and after side by side as one MP4 / PNG (Shift+click for top / bottom)",
   "正在导出对比…": "Exporting compare…",
   "只能导出 outputs 里的文件": "Can only export files in outputs",
-  "导出对比需要 FFmpeg": "Compare export needs FFmpeg"
+  "导出对比需要 FFmpeg": "Compare export needs FFmpeg",
+  "重命名": "Rename",
+  "删除配方": "Delete recipe",
+  "新的配方名称": "New recipe name",
+  "已改名": "Renamed",
+  "内置官方配方不能改名": "Built-in recipes can't be renamed",
+  "找不到这个配方": "Recipe not found",
+  "新的配方名称：": "New recipe name:",
+  "已改名：": "Renamed:"
 }

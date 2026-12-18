@@ -163,21 +163,104 @@ export function renderRecipePills() {
     rstBtn.textContent = !activeRecipeId && state.video.proCustomized ? '手动调参 · 重置自动' : '恢复自动默认';
   }
   const custWrap = document.getElementById('customRecipeWrap');
-  const custSel = document.getElementById('customRecipeSel');
-  if (custWrap && custSel) {
+  const custBtn = document.getElementById('customRecipeBtn');
+  if (custWrap && custBtn) {
     custWrap.classList.toggle('hidden', customs.length === 0);
-    custSel.innerHTML = `<option value="">选择已保存的自定义 / ComfyUI 配方 (${customs.length})...</option>` +
-      customs.map(r => `<option value="${esc(r.id)}" data-i18n-skip>${esc(r.name)}</option>`).join('');
-    if (customs.some(r => r.id === activeRecipeId)) custSel.value = activeRecipeId;
+    const cur = customs.find(r => r.id === activeRecipeId);
+    if (cur) {
+      custBtn.textContent = cur.name;
+      if (custBtn.dataset) custBtn.dataset.i18nSkip = '';  // user's own name: not translated
+    } else {
+      if (custBtn.dataset) delete custBtn.dataset.i18nSkip;
+      custBtn.textContent = I18n.text('选择已保存的自定义 / ComfyUI 配方') + ` (${customs.length})…`;
+    }
+    if (_crecPop) _renderCustomRecipeMenu();
   }
   showRecipeHover('');
   syncBeginnerRecipeSelect();
 }
 
-export function deleteSelectedCustomRecipe() {
-  const id = document.getElementById('customRecipeSel')?.value;
-  if (!id) return toast('请先在下拉菜单选择要删除的自定义配方');
-  deleteRecipe(id);
+// Local: saved-recipe dropdown — click a name to apply it; hovering a row shows 重命名 / 删除
+let _crecPop = null;
+
+function _closeCustomRecipeMenu() {
+  _crecPop?.remove();
+  _crecPop = null;
+  document.getElementById('customRecipeBtn')?.classList.remove('open');
+  document.removeEventListener('mousedown', _crecOutside, true);
+  document.removeEventListener('keydown', _crecKey, true);
+}
+
+function _crecOutside(ev) {
+  if (_crecPop?.contains(ev.target) || ev.target.closest?.('#customRecipeBtn')) return;
+  _closeCustomRecipeMenu();
+}
+
+function _crecKey(ev) {
+  if (ev.key === 'Escape') _closeCustomRecipeMenu();
+}
+
+function _renderCustomRecipeMenu() {
+  const customs = recipes.filter(r => !r.builtin);
+  if (!customs.length) return _closeCustomRecipeMenu();
+  const list = _crecPop.querySelector('.ss-list');
+  list.innerHTML = customs.map(r => `
+    <div class="crec-item ${r.id === activeRecipeId ? 'cur' : ''}" data-id="${esc(r.id)}" title="${esc(r.name)}${r.saved_at ? ' · ' + esc(r.saved_at) : ''}">
+      <span class="crec-name" data-i18n-skip>${esc(r.name)}</span>
+      <span class="crec-acts">
+        <button type="button" class="btn btn-sm" data-act="rename">${esc(I18n.text('重命名'))}</button>
+        <button type="button" class="btn btn-sm btn-red" data-act="delete">${esc(I18n.text('删除'))}</button>
+      </span>
+    </div>`).join('');
+}
+
+export function toggleCustomRecipeMenu(ev) {
+  ev?.stopPropagation();
+  if (_crecPop) return _closeCustomRecipeMenu();
+  const btn = document.getElementById('customRecipeBtn');
+  if (!btn) return;
+  _crecPop = document.createElement('div');
+  _crecPop.className = 'ss-pop crec-pop';
+  _crecPop.innerHTML = '<div class="ss-list"></div>';
+  document.body.appendChild(_crecPop);
+  _renderCustomRecipeMenu();
+  const r = btn.getBoundingClientRect();
+  const h = Math.min(340, _crecPop.scrollHeight);
+  const below = window.innerHeight - r.bottom - 8;
+  _crecPop.style.left = r.left + 'px';
+  _crecPop.style.width = Math.max(r.width, 260) + 'px';
+  _crecPop.style.top = (below >= h || below >= r.top ? r.bottom + 4 : Math.max(8, r.top - h - 4)) + 'px';
+  btn.classList.add('open');
+  _crecPop.addEventListener('click', async (e) => {
+    const row = e.target.closest('.crec-item');
+    if (!row) return;
+    const id = row.dataset.id;
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'rename') return renameRecipe(id);
+    if (act === 'delete') {
+      const r0 = recipes.find(x => x.id === id);
+      if (!confirm(I18n.text('删除配方') + `「${r0?.name || id}」？`)) return;
+      return deleteRecipe(id);
+    }
+    _closeCustomRecipeMenu();
+    applyRecipe(id);
+  });
+  document.addEventListener('mousedown', _crecOutside, true);
+  document.addEventListener('keydown', _crecKey, true);
+}
+
+export async function renameRecipe(id) {
+  const r = recipes.find(x => x.id === id);
+  if (!r || r.builtin) return;
+  const name = prompt(I18n.text('新的配方名称：'), r.name);
+  if (!name || !name.trim() || name.trim() === r.name) return;
+  try {
+    const res = await callApiJson('/api/recipes/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify({ name: name.trim() }) });
+    recipes = res.recipes;
+    renderRecipePills();
+    updateBeginnerSyncBanner();
+    toast(I18n.text('已改名：') + _pqGetI18n().protect(res.recipe.name));
+  } catch (err) { toast(err.message); }
 }
 
 export function applyRecipe(id, opts = {}) {
@@ -1669,7 +1752,7 @@ export async function clearAllHistory() {
 
 registerActions({
   FRONTEND_TASK_REGISTRY,
-  loadStatus, loadRecipes, showRecipeHover, renderRecipePills, deleteSelectedCustomRecipe,
+  loadStatus, loadRecipes, showRecipeHover, renderRecipePills, toggleCustomRecipeMenu, renameRecipe,
   applyRecipe, saveCurrentAsRecipe, deleteRecipe, invalidateParsedComfy, parseComfyJson,
   saveParsedComfyRecipe, buildTaskPayload, renderModelReadiness, openModelReadinessDetails,
   schedulePreview, updateCli, applyFixPatch, renderConflictsAndVram, runLivePreview,

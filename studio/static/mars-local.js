@@ -887,12 +887,12 @@ function _loraDim(id) {
   if (sw && sel?.parentElement) sel.parentElement.classList.toggle('lora-off', !sw.checked);
 }
 
-function telaLoraToggle(el) {
+function telaLoraToggle(el, fromCode = false) {
   const other = document.getElementById(LORA_SWITCH_MIRROR[el.id]);
   if (other && other.checked !== el.checked) other.checked = el.checked;
   _loraDim(el.id);
   if (other) _loraDim(other.id);
-  if (/^pv/.test(el.id) && typeof markProCustom === 'function') markProCustom();
+  if (!fromCode && /^pv/.test(el.id) && typeof markProCustom === 'function') markProCustom();
   if (typeof schedulePreview === 'function') schedulePreview();
 }
 
@@ -902,7 +902,7 @@ function telaSetLoraSwitch(id, on) {
   const e = document.getElementById(id);
   if (!e) return;
   e.checked = on !== false;
-  telaLoraToggle(e);
+  telaLoraToggle(e, true);  // set from code (recipe / reuse): not a manual change, keeps the recipe selected
 }
 
 document.addEventListener('DOMContentLoaded', () => {
