@@ -324,8 +324,38 @@ export function renderStageParamsFold(kind, item) {
   const p = m.params || {};
   const promptTxt = String(p.custom_prompt || p.prompt || m.prompt || '').trim();
   const ckpt = String(p.checkpoint || m.checkpoint || '').trim();
-  const loraName = p.lora && p.lora !== 'none' && p.lora !== 'auto' ? String(p.lora) : '';
-  const loraTxt = loraName ? `${loraName}${p.lora_strength != null ? ` (${p.lora_strength})` : ''}` : '';
+  // Local: every LoRA that was used (main, second, extra rows); switched-off ones are left out
+  const _lName = f => String(f || '').split(/[\\/]/).pop();
+  const _lUsed = f => f && !['none', 'auto'].includes(String(f).toLowerCase());
+  const loraLines = [];
+  if (_lUsed(p.lora) && p.lora_enabled !== false) loraLines.push(`${_lName(p.lora)}${p.lora_strength != null ? ` (${p.lora_strength})` : ''}`);
+  if (_lUsed(p.lora2) && p.lora2_enabled !== false) loraLines.push(`${_lName(p.lora2)}${p.lora2_strength != null ? ` (${p.lora2_strength})` : ''}`);
+  (Array.isArray(p.extra_loras) ? p.extra_loras : []).forEach(x => {
+    const f = typeof x === 'string' ? x : (x?.file || x?.lora || x?.name);
+    if (!_lUsed(f) || x?.enabled === false) return;
+    if (loraLines.some(l => l.startsWith(_lName(f) + ' (') || l === _lName(f))) return;
+    loraLines.push(`${_lName(f)}${x?.strength != null ? ` (${x.strength})` : ''}`);
+  });
+  const loraTxt = loraLines.join('\n');
+  // Local: latent second pass (二采), as it was actually run (多段 continued segments record it off)
+  const _T = s => _sgGetI18n()?.text?.(s) ?? s;
+  const luName = String(p.latent_upscaler || '').trim();
+  let latentTxt = '';
+  if (luName && !['off', 'none'].includes(luName.toLowerCase())) {
+    const mode = String(p.latent_upscaler_mode || 'split').toLowerCase();
+    const bits = [luName];
+    if (mode === 'refine') {
+      bits.push('upscale+refine');
+      if (p.latent_upscaler_denoise != null) bits.push(`${_T('重绘强度')} ${p.latent_upscaler_denoise}`);
+    } else if (mode === 'upscale_only') {
+      bits.push(`upscale_only（${_T('只放大不重采')}）`);
+    } else {
+      bits.push('split');
+      if (p.latent_upscaler_ratio) bits.push(`${_T('小图')} ${p.latent_upscaler_ratio}×`);
+      if (Number(p.latent_upscaler_s2) > 0) bits.push(`${_T('二采')} ${p.latent_upscaler_s2} ${_T('步')}`);
+    }
+    latentTxt = bits.join(' · ');
+  }
   const sizeTxt = String(m.size || (p.aspect && p.mp ? `${p.aspect} · ${p.mp}` : p.size || '')).trim();
   const secVal = m.seconds ?? m.duration ?? p.seconds ?? '';
   const durTxt = [secVal ? `${secVal}s` : '', m.frames ? `${m.frames}f` : ''].filter(Boolean).join(' / ');
@@ -341,6 +371,7 @@ export function renderStageParamsFold(kind, item) {
   const items = [
     ckpt ? ['Checkpoint', ckpt] : null,
     loraTxt ? ['LoRA', loraTxt] : null,
+    latentTxt ? ['潜空间二采', latentTxt] : null,
     sizeTxt ? ['分辨率', sizeTxt] : null,
     durTxt ? ['时长 / 帧数', durTxt] : null,
     sampTxt ? ['采样参数', sampTxt] : null,
@@ -362,7 +393,7 @@ export function renderStageParamsFold(kind, item) {
     ? `<div class="stage-param-prompt"><div class="lbl" style="margin-bottom:4px;"><span>Prompt</span><button type="button" class="btn btn-sm" style="padding:1px 7px;" onclick="copyStagePrompt('${esc(kind)}')">复制</button></div><div data-i18n-skip style="white-space:pre-wrap;word-break:break-word;">${esc(promptTxt)}</div></div>`
     : '';
   const gridBlock = items.length
-    ? `<div class="stage-params-grid">${items.map(([k, v]) => `<div class="stage-param-item"><div class="sp-k">${esc(k)}</div><div class="sp-v" data-i18n-skip>${esc(v)}</div></div>`).join('')}</div>`
+    ? `<div class="stage-params-grid">${items.map(([k, v]) => `<div class="stage-param-item"><div class="sp-k">${esc(k)}</div><div class="sp-v" data-i18n-skip style="white-space:pre-line;">${esc(v)}</div></div>`).join('')}</div>`
     : '';
   bodyEl.innerHTML = promptBlock + gridBlock;
 }

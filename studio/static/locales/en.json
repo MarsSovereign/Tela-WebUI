@@ -6011,5 +6011,6 @@
   "内置官方配方不能改名": "Built-in recipes can't be renamed",
   "找不到这个配方": "Recipe not found",
   "新的配方名称：": "New recipe name:",
-  "已改名：": "Renamed:"
+  "已改名：": "Renamed:",
+  "二采": "Second pass"
 }

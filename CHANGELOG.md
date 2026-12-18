@@ -13,6 +13,7 @@ The history of upstream Tela Studio up to v0.5.1, which this fork is built on, i
 - **Saved recipes dropdown**: hover a saved recipe to rename or delete it right in the list (no need to select it first); the current recipe is highlighted.
 
 ### Fixed
+- **Generation params panel** (under each result): lists every LoRA used (main, second and extra rows, one per line) and leaves out switched-off ones; a new "Latent second pass" entry shows the upscaler, mode, small-image ratio / second-pass steps or denoise (a continued 多段 segment, which skips that stage, shows none).
 - Recipes saved since the LoRA on/off switches came in could not be picked or deleted: applying one restored its LoRA switches as if you had clicked them, which cancelled the recipe at once.
 
 ## 2026.12.18
