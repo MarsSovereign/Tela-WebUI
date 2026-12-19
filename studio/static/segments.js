@@ -1092,12 +1092,11 @@
       } catch (e) { return toast('删除失败：' + (e.message || e)); }
       delete viewTake[id];
       await refreshStatus();
-      // segments whose main line moved: bring back the new main version's card settings, re-tick what continues from them
+      // segments whose main line moved: re-tick what continues from them
       const redo = new Set();
       (res.main_changed || []).forEach(sid => {
         const sg = segById(sid); if (!sg) return;
-        const nt = (sg.out?.takes || []).find(x => x.key === sg.out.active);
-        if (nt?.ui_snap) { SNAP_KEYS.forEach(k => { if (k in nt.ui_snap && nt.ui_snap[k] !== null) sg[k] = JSON.parse(JSON.stringify(nt.ui_snap[k])); }); sg.lastSig = sigOf(sg); }
+        // Local: deleting a version only removes its video and cache; the card (prompt etc.) stays as typed.
         dependents(P.segs.indexOf(sg)).forEach(j => { P.segs[j].run = true; redo.add(j + 1); });
       });
       save(); render();
