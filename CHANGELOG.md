@@ -10,6 +10,7 @@ The history of upstream Tela Studio up to v0.5.1, which this fork is built on, i
 ## Unreleased
 
 ### Changed
+- **tela 0.5.25**: best compatible version (Mie-Tela runtime updated too). Fixes a buzz in the audio when Spark and Spectral are on together, plus hot-path fixes; no Studio changes needed.
 - **Saved recipes dropdown**: hover a saved recipe to rename or delete it right in the list (no need to select it first); the current recipe is highlighted.
 
 ### Fixed
