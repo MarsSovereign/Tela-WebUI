@@ -6012,5 +6012,19 @@
   "找不到这个配方": "Recipe not found",
   "新的配方名称：": "New recipe name:",
   "已改名：": "Renamed:",
-  "二采": "Second pass"
+  "二采": "Second pass",
+  "展开成片预览": "show result preview",
+  "会记住": "remembered",
+  "下次启动保持": "kept on next start",
+  "收起预览": "Hide preview",
+  "展开预览": "Show preview",
+  "展开最近作品": "show recent works",
+  "提示词很长": "The prompt is very long",
+  "参数约": "about",
+  "字符": "characters of parameters",
+  "这次把出片参数写到旁边的": "so this time the render parameters go to a side",
+  "文件里": "file",
+  "命令行超长导致最后封装失败": "command line from getting too long and failing the final mux",
+  "收起 / 展开成片预览（会记住，下次启动保持）": "Hide / show the result preview (remembered on next start)",
+  "收起 / 展开最近作品（会记住，下次启动保持）": "Hide / show recent works (remembered on next start)"
 }

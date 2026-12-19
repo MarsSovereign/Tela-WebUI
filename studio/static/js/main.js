@@ -44,7 +44,7 @@ import {
   syncSwapField,
   setShotsMode,
 } from './workspaces/video-swap.js';
-import { loadGallery, pauseAllStageVideos, releaseStageVideos } from './components/stage-gallery.js';
+import { loadGallery, pauseAllStageVideos, releaseStageVideos, restoreStageFold } from './components/stage-gallery.js';
 import {
   loadStatus,
   loadRecipes,
@@ -85,6 +85,7 @@ export async function bootStudioApp() {
   bindDropZones();
   setShotsMode('frames', { silent: true });
   mountStage();
+  restoreStageFold();  // Local: preview / gallery stay hidden if they were hidden last time
   initSearchableLoraSelects();
   setMode(store.mode, false);
   setTask(store.task);

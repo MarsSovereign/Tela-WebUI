@@ -1543,6 +1543,7 @@ def compile_video_plan(
         cmd += ["--preview", _lx.preview_value(cfg)]  # Local: TAEH3 if installed, else linear (no HF auto-download)
     if submode != "shots" or is_dub:
         cmd += ["--prompt", prompt_arg]
+    cmd += _lx.auto_sidecar_flags(cmd, tela_caps_vid, conflicts)  # Local: long prompt → spec in a side .json (WinError 206)
 
     stage_sizes, chained_two_pass, post_upscale_cmd, stage2_tmp_path, cmd_display_vid = _finalize_chained_upscale_commands(
         cmd,
@@ -2428,6 +2429,7 @@ def compile_swap_plan(
     if "--preview" not in cmd:
         cmd += ["--preview", _lx.preview_value(cfg)]  # Local: TAEH3 if installed, else linear (no HF auto-download)
     cmd += ["--prompt", prompt_arg]
+    cmd += _lx.auto_sidecar_flags(cmd, tela_caps_swap, conflicts)  # Local: long prompt → spec in a side .json (WinError 206)
 
     stage_sizes_sw, chained_two_pass_sw, post_upscale_cmd_sw, stage2_tmp_path_sw, cmd_display_sw = _finalize_chained_upscale_commands(
         cmd,

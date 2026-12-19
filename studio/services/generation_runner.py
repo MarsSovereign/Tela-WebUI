@@ -97,6 +97,12 @@ def _finalize_render_out_path(tela_target: Path, final_out_path: Path, staged: b
     except OSError:
         shutil.copy2(str(tela_target), str(final_out_path))
         tela_target.unlink(missing_ok=True)
+    side = tela_target.with_suffix(".json")  # Local: a `--metadata sidecar` spec goes along with the output
+    if side.is_file():
+        try:
+            shutil.move(str(side), str(final_out_path.with_suffix(".json")))
+        except OSError:
+            pass
 
 
 def _write_utf8_prompt_file(prefix: str, prompt_text: str) -> Path:

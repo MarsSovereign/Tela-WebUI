@@ -121,3 +121,13 @@
 .crec-acts { display: none; gap: 4px; flex: 0 0 auto; }
 .crec-item:hover .crec-acts, .crec-item:focus-within .crec-acts { display: flex; }
 .crec-acts .btn { padding: 2px 8px; font-size: 11.5px; }
+
+/* Local: hide the result preview / recent gallery (remembered across restarts) */
+.stage-fold-btn { margin-left: 8px; padding: 1px 8px; font-size: 11.5px; vertical-align: middle; }
+.stage-fold-btn .fold-closed { display: none; }
+body.hide-stage-preview [id^="st-"] .stage-fold-btn .fold-open,
+body.hide-stage-gallery #galTitle ~ .stage-fold-btn .fold-open { display: none; }
+body.hide-stage-preview [id^="st-"] .stage-fold-btn .fold-closed,
+body.hide-stage-gallery #galTitle ~ .stage-fold-btn .fold-closed { display: inline; }
+body.hide-stage-preview .stage-card > [id^="st-"] > :not(.stage-bar) { display: none !important; }
+body.hide-stage-gallery #galRow, body.hide-stage-gallery #galPager { display: none !important; }

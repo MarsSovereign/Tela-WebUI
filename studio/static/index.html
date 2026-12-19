@@ -2709,6 +2709,7 @@
         <div>
           <strong style="font-size:14.5px;">换人对比舞台</strong>
           <span class="sub mono" id="stSwapMeta" style="margin-left:8px;"></span>
+          <button type="button" class="btn btn-sm stage-fold-btn" onclick="toggleStageFold('preview')" title="收起 / 展开成片预览（会记住，下次启动保持）"><span class="fold-open">收起预览</span><span class="fold-closed">展开预览</span></button><!-- Local -->
         </div>
         <div style="display:flex;gap:6px;align-items:center;">
           <div class="seg" style="padding:2px;">
@@ -2800,6 +2801,7 @@
         <div>
           <strong style="font-size:14.5px;">视频成片舞台</strong>
           <span class="sub mono" id="stVidMeta" style="margin-left:8px;"></span>
+          <button type="button" class="btn btn-sm stage-fold-btn" onclick="toggleStageFold('preview')" title="收起 / 展开成片预览（会记住，下次启动保持）"><span class="fold-open">收起预览</span><span class="fold-closed">展开预览</span></button><!-- Local -->
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           <button class="btn btn-sm hidden" id="stVidLastFrame" onclick="extractLastFrameToVideo()">尾帧 → 续拍首帧</button>
@@ -2834,6 +2836,7 @@
         <div>
           <strong style="font-size:14.5px;">超清摄影灯箱</strong>
           <span class="sub mono" id="stImgMeta" style="margin-left:8px;"></span>
+          <button type="button" class="btn btn-sm stage-fold-btn" onclick="toggleStageFold('preview')" title="收起 / 展开成片预览（会记住，下次启动保持）"><span class="fold-open">收起预览</span><span class="fold-closed">展开预览</span></button><!-- Local -->
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           <button class="btn btn-sm hidden" id="stImgToSwap" onclick="handoffImage('swap')">→ 送去换人</button>
@@ -2863,6 +2866,7 @@
         <div>
           <strong style="font-size:14.5px;">原生高清超分舞台</strong>
           <span class="sub mono" id="stUpMeta" style="margin-left:8px;"></span>
+          <button type="button" class="btn btn-sm stage-fold-btn" onclick="toggleStageFold('preview')" title="收起 / 展开成片预览（会记住，下次启动保持）"><span class="fold-open">收起预览</span><span class="fold-closed">展开预览</span></button><!-- Local -->
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           <div class="seg hidden" id="upCmpSeg" style="padding:2px;" title="和超分前的原片对比">
@@ -2905,6 +2909,7 @@
     <div>
       <div class="lbl" style="margin-bottom:7px;">
         <span id="galTitle">最近作品（点击回看 / 复用参数）</span>
+        <button type="button" class="btn btn-sm stage-fold-btn" style="padding:2px 8px;" onclick="toggleStageFold('gallery')" title="收起 / 展开最近作品（会记住，下次启动保持）"><span class="fold-open">收起</span><span class="fold-closed">展开</span></button><!-- Local -->
         <div style="display:flex;gap:5px;align-items:center;">
           <button type="button" class="btn btn-sm gal-filter-btn" id="galStarFilterBtn" style="padding:2px 8px;" onclick="toggleGalleryStarFilter()">★ 仅看收藏</button>
           <button type="button" class="btn btn-sm" style="padding:2px 8px;" onclick="openLastTaskLog()">运行日志</button>

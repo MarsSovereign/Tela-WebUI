@@ -769,6 +769,47 @@ def latent_split_sizes(req, target_size: str) -> tuple[str, str]:
 _SPECTRAL_SAMPLERS = ("lcm", "euler", "piflow", "res_multistep", "dpmpp_2m")
 
 
+# Windows caps one command line at 32,767 characters. tela embeds the whole render spec (every option, the prompt and
+# the storyboard shots) as the MP4 comment through one ffmpeg call, so a very long prompt makes the final mux fail
+# after the whole render (WinError 206). Past this estimate the spec goes to a side file instead. Idea from upstream
+# Studio v0.5.5 (#80); our own code.
+WIN_META_SAFE_CHARS = 24000
+
+
+def _arg_text_len(prev: str, arg: str) -> int:
+    """Characters an argument adds to tela's embedded spec (@prompt files and --shots files count their contents)."""
+    path = arg[1:] if arg.startswith("@") else (arg if prev == "--shots" else "")
+    if path:
+        try:
+            p = Path(path)
+            if p.is_file() and p.stat().st_size < 4_000_000:
+                return len(p.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            pass
+    return len(arg)
+
+
+def estimate_embedded_meta_chars(cmd: list[str]) -> int:
+    """Rough size of the escaped render spec tela would put on ffmpeg's command line."""
+    raw = sum(_arg_text_len(cmd[i - 1] if i else "", a) + 6 for i, a in enumerate(cmd))
+    return int(raw * 1.15)  # JSON quoting plus Windows command-line escaping of those quotes
+
+
+def auto_sidecar_flags(cmd: list[str], tela_caps: dict | None, conflicts: list | None = None) -> list[str]:
+    """`--metadata sidecar` when the embedded spec could exceed the Windows command-line limit."""
+    if os.name != "nt" or "--metadata" in cmd or not (tela_caps or {}).get("metadata", False):
+        return []
+    est = estimate_embedded_meta_chars(cmd)
+    if est < WIN_META_SAFE_CHARS:
+        return []
+    if conflicts is not None:
+        from studio.compilers.solver_guards import _add_conflict
+        _add_conflict(conflicts, cid="metadata_auto_sidecar", layer="L2", severity="warn", hard=False,
+                      message=f"提示词很长（参数约 {est} 字符），这次把出片参数写到旁边的 .json 文件里，"
+                              f"避免 Windows 命令行超长导致最后封装失败（WinError 206）。")
+    return ["--metadata", "sidecar"]
+
+
 def spectral_flags(req, tela_caps, cmd: list[str]) -> list[str]:
     """tela 0.5.23 `--spectral on` (coarse-to-fine DCT diffusion, ~1.1-1.2× faster). Emitted only when tela has it,
     the user turned it on, and the effective sampler is one tela's Spectral Tracing supports (auto = tela default)."""

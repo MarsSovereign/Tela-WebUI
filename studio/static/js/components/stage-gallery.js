@@ -251,6 +251,29 @@ export function releaseStageVideos(exceptTask = '') {
   });
 }
 
+// Local: hide the result preview / recent gallery (for when others are around); remembered across restarts.
+// Idea from upstream Studio v0.5.5 (#77); our own code. Body classes, so it survives the stage being re-mounted.
+const STAGE_FOLD_KEY = { preview: 'tela.hideStagePreview', gallery: 'tela.hideStageGallery' };
+
+function _applyStageFold(which, hide) {
+  document.body?.classList?.toggle(which === 'preview' ? 'hide-stage-preview' : 'hide-stage-gallery', !!hide);
+  if (hide && which === 'preview') pauseAllStageVideos();
+}
+
+export function toggleStageFold(which) {
+  const hide = !document.body?.classList?.contains(which === 'preview' ? 'hide-stage-preview' : 'hide-stage-gallery');
+  _applyStageFold(which, hide);
+  try { localStorage.setItem(STAGE_FOLD_KEY[which], hide ? '1' : '0'); } catch {}
+}
+
+export function restoreStageFold() {
+  for (const which of Object.keys(STAGE_FOLD_KEY)) {
+    let v = null;
+    try { v = localStorage.getItem(STAGE_FOLD_KEY[which]); } catch {}
+    if (v === '1') _applyStageFold(which, true);
+  }
+}
+
 export function pauseAllStageVideos() {
   ['vidSwapOrig', 'vidSwapOut', 'vidCurtOrig', 'vidCurtOut', 'vidXrayOrig', 'vidXrayOut', 'vidMainOut', 'vidUpOut',
    'vidUpSideOrig', 'vidUpSideOut', 'vidUpCurtainOrig', 'vidUpCurtainOut'].forEach(id => {
@@ -1350,7 +1373,7 @@ registerActions({
   exportStageCompare,  // Local
   loadGallery, refreshGallerySafe, syncGalleryForCompletedTask, selectGalleryItem, syncGalleryActiveCard,
   toggleGalleryStarFilter, toggleGalleryStar, copyStagePrompt, renderStageParamsFold,
-  pauseAllStageVideos, releaseStageVideos, clearActiveStage, renderActiveStage, handoffActiveToUpscale, galCardDragStart,
+  pauseAllStageVideos, toggleStageFold, restoreStageFold, releaseStageVideos, clearActiveStage, renderActiveStage, handoffActiveToUpscale, galCardDragStart,
   selectGalleryByName, setGalPage, renderGallery, deleteGallery, extractLastFrameToVideo,
   handoffImage, reuseActiveStageMeta, applyMetaParamsToWorkspace, toggleSwapPip,
   toggleSwapFullscreen, initSwapSeekSync, setSwapStage, updateXrayOpacity,

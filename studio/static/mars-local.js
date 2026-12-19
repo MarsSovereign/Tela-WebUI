@@ -920,3 +920,4 @@ setInterval(() => {
   if (sub === 'outpaint' && document.getElementById('opEditor')?.offsetParent) globalThis.TelaOutpaint?.sync();
   if ((sub === 'boxedit' || sub === 'layout') && document.getElementById(sub === 'layout' ? 'lbEditor' : 'beEditor')?.offsetParent) globalThis.TelaBoxes?.sync();
 }, 600);
+

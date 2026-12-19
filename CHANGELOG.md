@@ -9,6 +9,11 @@ The history of upstream Tela Studio up to v0.5.1, which this fork is built on, i
 
 ## Unreleased
 
+### New
+- **Long prompts no longer fail at the very end on Windows**: tela embeds every option plus the prompt in the MP4 through one ffmpeg command, and Windows caps a command line at 32,767 characters, so a very long prompt or storyboard could fail at the final mux after the whole render (WinError 206). When the estimate gets close, Studio now asks tela to write that render info to a `.json` file next to the video instead (with a notice in the log). Idea from upstream Studio v0.5.5.
+- **Opening the launcher again reconnects**: if Tela WebUI from the same folder is already running (say the browser window was closed by mistake), the launcher just opens it again, queue included, instead of starting an empty second copy on the next port. `--new-instance` or `TELA_PORT` still starts another one. Idea from upstream Studio v0.5.6.
+- **Hide preview / hide recent works**: buttons next to the result stage title and the recent-works title hide the result (and its parameters and prompt) or the thumbnails, for when others are around; the choice is remembered on the next start, and hiding the preview pauses playback. Idea from upstream Studio v0.5.5.
+
 ### Changed
 - **tela 0.5.25**: best compatible version (Mie-Tela runtime updated too). Fixes a buzz in the audio when Spark and Spectral are on together, plus hot-path fixes; no Studio changes needed.
 - **Saved recipes dropdown**: hover a saved recipe to rename or delete it right in the list (no need to select it first); the current recipe is highlighted.

@@ -23,6 +23,12 @@ from studio.task_queue import outputs_url
 router = APIRouter()
 
 
+@router.get("/api/instance")
+def api_instance() -> dict[str, Any]:
+    """Local: lets run_tela.py tell a running Tela WebUI of this same folder apart from anything else on the port."""
+    return {"app": "tela-webui", "root": str(app_attr("ROOT_DIR", DEFAULT_CONTEXT.ROOT_DIR)), "version": _lx.WEBUI_VERSION}
+
+
 def _out_dir() -> Path:
     return app_attr("OUTPUT_DIR", DEFAULT_CONTEXT.OUTPUT_DIR)
 
