@@ -568,7 +568,7 @@ function _upstreamRenderExtraLoras(kind) {
       <div class="${item?.enabled === false ? 'lora-off' : ''}" style="display:flex;gap:5px;align-items:center;">
         <label class="lsw" title="本次生成用不用这个 LoRA"><input type="checkbox"${item?.enabled === false ? '' : ' checked'} onchange="updateExtraLora('${kind}',${idx},'enabled',this.checked)" /><i></i></label>
         <select class="extra-lora-file-sel" style="flex:1;" onchange="updateExtraLora('${kind}',${idx},'file',this.value)">${optsHtml}</select>
-        <input type="number" class="mono" value="${esc(strVal)}" step="0.1" min="0" max="2.0" style="width:58px;" title="LoRA 强度" oninput="updateExtraLora('${kind}',${idx},'strength',this.value)" />
+        <input type="number" class="mono" value="${esc(strVal)}" step="0.1" style="width:58px;" title="LoRA 强度" oninput="updateExtraLora('${kind}',${idx},'strength',this.value)" />
         <select style="width:82px;" title="LoRA 挂载模式" onchange="updateExtraLora('${kind}',${idx},'mode',this.value)">
           <option value="auto"${curMode === 'auto' ? ' selected' : ''}>auto</option>
           <option value="branch"${curMode === 'branch' ? ' selected' : ''}>branch</option>
@@ -586,7 +586,7 @@ export function addExtraLora(kind, item = null) {
   if (!Array.isArray(state[kind].extraLoras)) state[kind].extraLoras = [];
   state[kind].extraLoras.push({
     file: String(item?.file || ''),
-    strength: item?.strength != null ? Math.max(0, Math.min(2, numOr(item.strength, 0.8))) : 0.8,
+    strength: item?.strength != null ? numOr(item.strength, 0.8) : 0.8,  // Local: no range limit
     mode: String(item?.mode || 'auto'),
   });
   if (kind === 'video') invokeAction('markProCustom');
@@ -600,7 +600,7 @@ export function updateExtraLora(kind, idx, field, val) {
   if (field === 'strength') {
     const raw = String(val ?? '').trim();
     if (raw === '' || raw.endsWith('.') || raw === '-') return;
-    row.strength = Math.max(0, Math.min(2, numOr(raw, 0.8)));
+    row.strength = numOr(raw, 0.8);
   } else if (field === 'mode') row.mode = String(val || 'auto');
   else if (field === 'enabled') { row.enabled = !!val; renderExtraLoras(kind); }  // Local: LoRA switch
   else row.file = String(val || '');
@@ -622,7 +622,7 @@ export function _serializeExtraLoras(kind) {
     .filter(x => x && String(x.file || '').trim() && String(x.file).trim().toLowerCase() !== 'none')
     .map(x => ({
       file: String(x.file).trim(),
-      strength: Math.max(0, Math.min(2, numOr(x.strength, 0.8))),
+      strength: numOr(x.strength, 0.8),
       mode: String(x.mode || 'auto'),
       ...(x.enabled === false ? { enabled: false } : {}),  // Local: switched-off rows stay saved, not rendered
     }));

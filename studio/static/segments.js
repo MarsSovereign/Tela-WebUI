@@ -291,7 +291,7 @@
     return `<div class="sq-row" title="只挂在接着上一段（或下一段）续写的段上，第一段和硬切的段不挂。用来压长视频越接越「烧」：脸部纹理越来越粗、画面越来越生硬。抗烧 LoRA 建议从 0.5 开始试">
           <span class="sq-sub" style="white-space:nowrap;">续写段额外 LoRA</span>
           <select class="sq-mini sq-lora-sel" style="flex:1;min-width:0;" onchange="SeqUI.set('contLoraFile', this.value, true)"><option value="">不挂</option>${loras.map(l => `<option value="${H(l.filename)}" ${cl.file === l.filename ? 'selected' : ''}>${H(l.filename)}</option>`).join('')}</select>
-          <input type="number" class="sq-mini mono" style="width:64px;" step="0.05" min="0" max="2" value="${H(cl.strength ?? 0.5)}" title="强度" onchange="SeqUI.set('contLoraStr', this.value, true)" />
+          <input type="number" class="sq-mini mono" style="width:64px;" step="0.05" value="${H(cl.strength ?? 0.5)}" title="强度" onchange="SeqUI.set('contLoraStr', this.value, true)" />
         </div>`;
   }
 
@@ -811,7 +811,7 @@
       if (k === 'pubOpen') P.pub.open = v;
       else if (k === 'pubPrompt') P.pub.prompt = v;
       else if (k === 'contLoraFile') P.pub.contLora = { ...(P.pub.contLora || { strength: 0.5 }), file: v };
-      else if (k === 'contLoraStr') P.pub.contLora = { ...(P.pub.contLora || { file: '' }), strength: Math.max(0, Math.min(2, Number(v) || 0)) };
+      else if (k === 'contLoraStr') P.pub.contLora = { ...(P.pub.contLora || { file: '' }), strength: Number.isFinite(Number(v)) ? Number(v) : 0 };
       else P[k] = v;
       save(); if (!quiet) render();
     },

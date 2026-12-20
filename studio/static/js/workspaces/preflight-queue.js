@@ -711,7 +711,7 @@ function _pqBuildVideoPayload(forSubmit = false) {
     lora2_enabled: isPro ? (globalThis.telaLoraOn?.('pvLora2On') ?? true) : true,
     lora_mode: isPro ? document.getElementById('pvLoraMode').value : 'auto',
     lora2: isPro ? document.getElementById('pvLora2').value : '',
-    lora2_strength: isPro ? Math.max(0, Math.min(2, numOr(document.getElementById('pvLora2Str').value, 0.8))) : 0.8,
+    lora2_strength: isPro ? numOr(document.getElementById('pvLora2Str').value, 0.8) : 0.8,
     extra_loras: _serializeExtraLoras('video'),  // Local: beginner rows too
     ...globalThis.audioLockPayload?.(isPro ? 'pv' : ''),  // Local
     dwd_adapter: dwdVal,

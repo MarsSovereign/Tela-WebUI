@@ -371,7 +371,7 @@
             <div class="lbl"><span class="lsw-wrap">切换 LoRA（加速 / 风格） <label class="lsw" title="本次生成用不用这个 LoRA（关掉后选择保留，随时再打开）"><input type="checkbox" id="bSwapLoraOn" checked onchange="telaLoraToggle(this)" /><i></i></label></span></div>
             <div style="display:flex;gap:8px;align-items:center;">
               <select id="bSwapLora" onchange="syncSwapField('lora', this.value)" style="flex:1;"></select>
-              <input type="number" id="bSwapLoraStr" class="mono" value="1.0" step="0.1" min="0" max="2.0" style="width:66px;" title="LoRA 强度" oninput="syncSwapField('loraStr', this.value)" />
+              <input type="number" id="bSwapLoraStr" class="mono" value="1.0" step="0.1" style="width:66px;" title="LoRA 强度" oninput="syncSwapField('loraStr', this.value)" />
             </div>
             <div class="xlora" data-fam="swap"></div>
           </div>
@@ -615,7 +615,7 @@
           <div class="lbl"><span class="lsw-wrap">切换 LoRA（加速 / 自定义风格） <label class="lsw" title="本次生成用不用这个 LoRA（关掉后选择保留，随时再打开）"><input type="checkbox" id="bVidLoraOn" checked onchange="telaLoraToggle(this)" /><i></i></label></span></div>
           <div style="display:flex;gap:8px;align-items:center;">
             <select id="bVidLora" onchange="syncVidField('lora', this.value)" style="flex:1;"></select>
-            <input type="number" id="bVidLoraStr" class="mono" value="1.0" step="0.1" min="0" max="2.0" style="width:66px;" title="LoRA 强度" oninput="syncVidField('loraStr', this.value)" />
+            <input type="number" id="bVidLoraStr" class="mono" value="1.0" step="0.1" style="width:66px;" title="LoRA 强度" oninput="syncVidField('loraStr', this.value)" />
           </div>
             <div class="xlora" data-fam="video"></div>
         </div>
@@ -751,7 +751,7 @@
           <div class="lbl"><span class="lsw-wrap">风格 LoRA（可选） <label class="lsw" title="本次生成用不用这个 LoRA（关掉后选择保留，随时再打开）"><input type="checkbox" id="bImgLoraOn" checked onchange="telaLoraToggle(this)" /><i></i></label></span></div>
           <div style="display:flex;gap:8px;align-items:center;">
             <select id="bImgLora" onchange="syncImgField('lora', this.value)" style="flex:1;"></select>
-            <input type="number" id="bImgLoraStr" class="mono" value="0.8" step="0.1" min="0" max="2.0" style="width:66px;" title="LoRA 强度" oninput="syncImgField('loraStr', this.value)" />
+            <input type="number" id="bImgLoraStr" class="mono" value="0.8" step="0.1" style="width:66px;" title="LoRA 强度" oninput="syncImgField('loraStr', this.value)" />
           </div>
             <div class="xlora" data-fam="image"></div>
         </div>
@@ -978,7 +978,7 @@
               <div class="lbl"><span class="lsw-wrap">主 LoRA + 强度 <label class="lsw" title="本次生成用不用这个 LoRA（关掉后选择保留，随时再打开）"><input type="checkbox" id="pvLoraOn" checked onchange="telaLoraToggle(this)" /><i></i></label></span></div>
               <div style="display:flex;gap:6px;">
                 <select id="pvLora" onchange="syncVidField('lora', this.value)" style="flex:1;"></select>
-                <input type="number" id="pvLoraStr" class="mono" value="1.0" step="0.1" min="0" max="2.0" style="width:62px;" oninput="syncVidField('loraStr', this.value)" />
+                <input type="number" id="pvLoraStr" class="mono" value="1.0" step="0.1" style="width:62px;" oninput="syncVidField('loraStr', this.value)" />
               </div>
             </div>
           </div>
@@ -989,7 +989,7 @@
                 <div class="lbl"><span class="lsw-wrap">副 LoRA + 强度 <label class="lsw" title="本次生成用不用这个 LoRA（关掉后选择保留，随时再打开）"><input type="checkbox" id="pvLora2On" checked onchange="telaLoraToggle(this)" /><i></i></label></span></div>
                 <div style="display:flex;gap:6px;">
                   <select id="pvLora2" onchange="markProCustom();schedulePreview()" style="flex:1;"></select>
-                  <input type="number" id="pvLora2Str" class="mono" value="0.8" step="0.1" min="0" max="2.0" style="width:58px;" oninput="markProCustom();schedulePreview()" />
+                  <input type="number" id="pvLora2Str" class="mono" value="0.8" step="0.1" style="width:58px;" oninput="markProCustom();schedulePreview()" />
                 </div>
               </div>
               <div>
@@ -1679,7 +1679,7 @@
               <div class="lbl"><span class="lsw-wrap">加速 / 风格 LoRA + 强度 <label class="lsw" title="本次生成用不用这个 LoRA（关掉后选择保留，随时再打开）"><input type="checkbox" id="psLoraOn" checked onchange="telaLoraToggle(this)" /><i></i></label></span></div>
               <div style="display:flex;gap:6px;">
                 <select id="psLora" onchange="syncSwapField('lora', this.value)" style="flex:1;"></select>
-                <input type="number" id="psLoraStr" class="mono" value="1.0" step="0.1" min="0" max="2.0" style="width:62px;" oninput="syncSwapField('loraStr', this.value)" />
+                <input type="number" id="psLoraStr" class="mono" value="1.0" step="0.1" style="width:62px;" oninput="syncSwapField('loraStr', this.value)" />
               </div>
               <div style="margin-top:6px;">
                 <div class="lbl"><span>附加 LoRA (不限数量)</span><button type="button" class="btn btn-sm" onclick="addExtraLora('swap')">+ 添加 LoRA</button></div>
@@ -2254,7 +2254,7 @@
               <div class="lbl"><span class="lsw-wrap">风格 LoRA + 强度 <label class="lsw" title="本次生成用不用这个 LoRA（关掉后选择保留，随时再打开）"><input type="checkbox" id="piLoraOn" checked onchange="telaLoraToggle(this)" /><i></i></label></span></div>
               <div style="display:flex;gap:6px;">
                 <select id="piLora" onchange="syncImgField('lora', this.value)" style="flex:1;"></select>
-                <input type="number" id="piLoraStr" class="mono" value="0.8" step="0.1" min="0" max="2.0" style="width:62px;" oninput="syncImgField('loraStr', this.value)" />
+                <input type="number" id="piLoraStr" class="mono" value="0.8" step="0.1" style="width:62px;" oninput="syncImgField('loraStr', this.value)" />
               </div>
             </div>
           </div>

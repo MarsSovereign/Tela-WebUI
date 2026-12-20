@@ -285,7 +285,7 @@ def resolve_dwd_adapter(
 
 
 def _format_lora_spec(lora_file: str, strength: float, lora_mode: str, is_lowbit_ckpt: bool) -> str:
-    s = max(0.0, min(2.0, float(strength if strength is not None else 1.0)))
+    s = float(strength if strength is not None else 1.0)  # Local: no range limit, negatives allowed
     mode = (lora_mode or "auto").strip().lower()
     # Hard engine rule (tela.dll): pre-quantized NVFP4/INT4 checkpoints NEVER support :fold
     if is_lowbit_ckpt:
@@ -332,7 +332,7 @@ def _normalize_extra_loras(
             s_val = float(s_raw if s_raw is not None else fallback_strength)
         except (TypeError, ValueError):
             s_val = fallback_strength
-        s_val = round(max(0.0, min(2.0, s_val)), 3)
+        s_val = round(s_val, 3)
         mode_val = m_raw if m_raw in ("auto", "branch", "fold", "ref") else "auto"
         seen.add(low)
         out.append({"file": f, "strength": s_val, "mode": mode_val})

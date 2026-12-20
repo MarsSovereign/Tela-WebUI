@@ -913,7 +913,7 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
         raise RuntimeError("多段：至少需要 1 段")
     keep_tail = bool(seq.get("keep_tail", True))
     cl_raw = seq.get("cont_lora") if isinstance(seq.get("cont_lora"), dict) else {}
-    cont_lora = ({"file": str(cl_raw.get("file") or "").strip(), "strength": float(cl_raw.get("strength") or 0.5), "mode": "auto"}
+    cont_lora = ({"file": str(cl_raw.get("file") or "").strip(), "strength": float(cl_raw.get("strength") if cl_raw.get("strength") is not None else 0.5), "mode": "auto"}
                  if str(cl_raw.get("file") or "").strip() else None)  # extra LoRA for continued segments only
     base = req.model_copy(update={"seq": None, "seg_inject": None, "batch_count": 1})
     base_fp = {k: v for k, v in base.model_dump().items() if k not in ("prompt", "out_name", "seed", "batch_count",

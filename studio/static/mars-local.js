@@ -226,7 +226,7 @@ function renderBeginnerLoras(fam, skipBox = null) {
       row.className = 'xlora-row' + (it.enabled === false ? ' lora-off' : '');
       row.innerHTML = `<label class="lsw" title="${esc(I18n.text('本次生成用不用这个 LoRA'))}"><input type="checkbox"${it.enabled === false ? '' : ' checked'} /><i></i></label>` +
         `<select>${html}</select>` +
-        `<input type="number" class="mono" step="0.05" min="0" max="2" title="${esc(I18n.text('LoRA 强度'))}" />` +
+        `<input type="number" class="mono" step="0.05" title="${esc(I18n.text('LoRA 强度'))}" />` +
         `<button type="button" class="btn btn-sm" title="${esc(I18n.text('移除'))}">×</button>`;
       const [sw, sel, str, del] = row.children;
       sw.querySelector('input').addEventListener('change', e => { it.enabled = e.target.checked; beginnerLorasChanged(fam, null); });
@@ -239,7 +239,7 @@ function renderBeginnerLoras(fam, skipBox = null) {
       sel.addEventListener('change', () => { it.file = sel.value === 'none' ? '' : sel.value; beginnerLorasChanged(fam, box); });
       str.addEventListener('input', () => {
         const v = parseFloat(str.value);
-        if (Number.isFinite(v)) { it.strength = Math.max(0, Math.min(2, v)); beginnerLorasChanged(fam, box); }
+        if (Number.isFinite(v)) { it.strength = v; beginnerLorasChanged(fam, box); }
       });
       del.addEventListener('click', () => { list.splice(i, 1); beginnerLorasChanged(fam, null); });
       box.appendChild(row);
