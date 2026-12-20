@@ -6033,5 +6033,7 @@
   "开头和收尾步更密": "denser steps at the start and end",
   "不套": "without",
   "负面提示词": "Negative prompt",
-  "自定义 sigmas": "Custom sigmas"
+  "自定义 sigmas": "Custom sigmas",
+  "附加参数": "Extra args",
+  "DnA 参考缓存": "DnA ref cache"
 }

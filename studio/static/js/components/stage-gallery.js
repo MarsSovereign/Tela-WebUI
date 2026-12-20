@@ -393,17 +393,22 @@ export function renderStageParamsFold(kind, item) {
   const sizeTxt = String(m.size || (p.aspect && p.mp ? `${p.aspect} · ${p.mp}` : p.size || '')).trim();
   const secVal = m.seconds ?? m.duration ?? p.seconds ?? '';
   const durTxt = [secVal ? `${secVal}s` : '', m.frames ? `${m.frames}f` : ''].filter(Boolean).join(' / ');
-  // Local: the full sampling setup — main line, the sigmas actually used, then only the extras that were on
+  // Local: every field of the 「采样与防冲突」 page, one group per line, off/auto shown as such (seed has its own cell)
   const knots = String(p.knots || '').split(',').map(s => s.trim()).filter(Boolean);
   const stepsN = knots.length > 1 ? knots.length - 1 : Number(p.steps) || 0;
-  const _on = v => v != null && String(v).trim() !== '' && !['off', 'none', 'auto'].includes(String(v).trim().toLowerCase());
+  const _v = (v, dflt) => (v == null || String(v).trim() === '') ? _T(dflt) : String(v).trim();
+  const _on = v => v != null && String(v).trim() !== '' && !['off', 'none'].includes(String(v).trim().toLowerCase());
   const sampLines = [
-    [p.sampler && p.sampler !== 'auto' ? p.sampler : '', stepsN ? `${stepsN} ${_T('步')}` : '',
-      p.cfg != null ? `CFG ${p.cfg}` : '', p.shift ? `shift ${p.shift}` : ''].filter(Boolean).join(' · '),
-    knots.length > 1 ? _schedulerLabel(knots, p.scheduler_preset) : '',
-    [_on(p.dwd_adapter) ? `DWD ${_lName(p.dwd_adapter)}` : '', _on(p.guidance) ? `guidance ${p.guidance}` : '',
-      _on(p.slg) ? `SLG ${p.slg}` : '', _on(p.spectral) ? `spectral ${p.spectral}` : '',
-      _on(p.step_cache) ? `step cache ${p.step_cache}${p.step_cache_thresh != null ? ' ' + p.step_cache_thresh : ''}` : ''].filter(Boolean).join(' · '),
+    [`${_T('采样器')} ${_v(p.sampler, '自动')}`, `${_T('步数')} ${stepsN || _T('自动')}`, `CFG ${_v(p.cfg, '1')}`, `Shift ${_v(p.shift, '自动')}`].join(' · '),
+    knots.length > 1 ? _schedulerLabel(knots, p.scheduler_preset) : `${_T('调度器')} ${_T('引擎默认')}`,
+    [`TeaCache ${_v(p.step_cache, 'off')}${_on(p.step_cache) && p.step_cache_thresh != null ? ' ' + p.step_cache_thresh : ''}`,
+      `Spectral ${_v(p.spectral, 'off')}`, `${_T('DnA 参考缓存')} ${_v(p.ref_cache, 'off')}`].join(' · '),
+    [`Spark ${_v(p.spark_mode, 'auto')}`, `Tau ${_v(p.spark_tau, '自动')}`, `Warmup ${_v(p.spark_warmup, '自动')}`,
+      `Min Rows ${_v(p.spark_min_rows, '自动')}`, `${_T('块序复用')} ${_v(p.spark_reblock_reuse, 'on')}`].join(' · '),
+    [`${_T('组合引导')} ${_v(p.guidance, '关')}`, `SLG ${_v(p.slg, '关')}`, `${_T('精炼器驻留')} ${_v(p.refiner_residency, 'auto')}`,
+      `${_T('元数据')} ${_v(p.metadata_mode, 'embed')}`].join(' · '),
+    _on(p.dwd_adapter) ? `DWD ${_lName(p.dwd_adapter)}` : '',
+    String(p.extra_args || '').trim() ? `${_T('附加参数')} ${String(p.extra_args).trim()}` : '',
   ];
   const sampTxt = sampLines.filter(Boolean).join('\n');
   const seedRaw = m.seed ?? p.seed;
