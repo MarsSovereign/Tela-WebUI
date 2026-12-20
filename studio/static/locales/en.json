@@ -6026,5 +6026,10 @@
   "文件里": "file",
   "命令行超长导致最后封装失败": "command line from getting too long and failing the final mux",
   "收起 / 展开成片预览（会记住，下次启动保持）": "Hide / show the result preview (remembered on next start)",
-  "收起 / 展开最近作品（会记住，下次启动保持）": "Hide / show recent works (remembered on next start)"
+  "收起 / 展开最近作品（会记住，下次启动保持）": "Hide / show recent works (remembered on next start)",
+  "同一公式": "same formula",
+  "套": "with",
+  "调度": "schedule",
+  "开头和收尾步更密": "denser steps at the start and end",
+  "不套": "without"
 }

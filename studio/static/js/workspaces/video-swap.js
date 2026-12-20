@@ -683,15 +683,79 @@ export function markProCustom() {
   }
 }
 
+// Local: ComfyUI-style schedules on H3's flow sigmas (sigma(t) = shift·t / (1 + (shift−1)·t)), same formulas as the
+// ComfyUI schedulers of the same name; beta57 = beta with alpha 0.5 / beta 0.7 (RES4LYF).
+const SCHED_COMFY = ['normal', 'beta57', 'beta_comfy', 'exponential', 'kl_optimal', 'linear_quadratic'];
+const SCHED_PRESETS = ['linear', 'simple', 'sgm_uniform', 'karras', 'beta', ...SCHED_COMFY];
+
+function _betaCf(a, b, x) {  // continued fraction for the regularized incomplete beta (Numerical Recipes)
+  let c = 1, d = 1 - (a + b) * x / (a + 1); if (Math.abs(d) < 1e-30) d = 1e-30; d = 1 / d; let h = d;
+  for (let m = 1; m <= 200; m++) {
+    const m2 = 2 * m;
+    let aa = m * (b - m) * x / ((a + m2 - 1) * (a + m2));
+    d = 1 + aa * d; if (Math.abs(d) < 1e-30) d = 1e-30; c = 1 + aa / c; if (Math.abs(c) < 1e-30) c = 1e-30; d = 1 / d; h *= d * c;
+    aa = -(a + m) * (a + b + m) * x / ((a + m2) * (a + m2 + 1));
+    d = 1 + aa * d; if (Math.abs(d) < 1e-30) d = 1e-30; c = 1 + aa / c; if (Math.abs(c) < 1e-30) c = 1e-30; d = 1 / d;
+    const del = d * c; h *= del; if (Math.abs(del - 1) < 1e-12) break;
+  }
+  return h;
+}
+function _lgamma(z) {  // Lanczos
+  const g = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5];
+  let x = z, y = z, t = x + 5.5; t -= (x + 0.5) * Math.log(t); let ser = 1.000000000190015;
+  for (const c of g) ser += c / ++y;
+  return -t + Math.log(2.5066282746310005 * ser / x);
+}
+function _betaCdf(x, a, b) {
+  if (x <= 0) return 0; if (x >= 1) return 1;
+  const bt = Math.exp(_lgamma(a + b) - _lgamma(a) - _lgamma(b) + a * Math.log(x) + b * Math.log(1 - x));
+  return x < (a + 1) / (a + b + 2) ? bt * _betaCf(a, b, x) / a : 1 - bt * _betaCf(b, a, 1 - x) / b;
+}
+function _betaPpf(p, a, b) { let lo = 0, hi = 1; for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (_betaCdf(m, a, b) < p) lo = m; else hi = m; } return (lo + hi) / 2; }
+
+function _comfySchedule(name, n, s) {
+  const sh = t => (s * t) / (1 + (s - 1) * t);
+  const sigMin = sh(0.001), out = [];
+  if (name === 'normal') {
+    const tMin = sigMin;
+    for (let i = 0; i < n; i++) out.push(sh(n > 1 ? 1 + (tMin - 1) * i / (n - 1) : 1));
+  } else if (name === 'beta57' || name === 'beta_comfy') {
+    const [a, b] = name === 'beta57' ? [0.5, 0.7] : [0.6, 0.6];
+    for (let i = 0; i < n; i++) out.push(sh((Math.round(_betaPpf(1 - i / n, a, b) * 999) + 1) / 1000));
+  } else if (name === 'exponential') {
+    for (let i = 0; i < n; i++) out.push(Math.exp(Math.log(1) + (Math.log(sigMin) - Math.log(1)) * (n > 1 ? i / (n - 1) : 0)));
+  } else if (name === 'kl_optimal') {
+    for (let i = 0; i < n; i++) { const r = n > 1 ? i / (n - 1) : 0; out.push(Math.tan(r * Math.atan(sigMin) + (1 - r) * Math.atan(1))); }
+  } else {  // linear_quadratic (not shifted, as in ComfyUI)
+    if (n === 1) return [1, 0];
+    const thr = 0.025, ls = Math.floor(n / 2), qs = n - ls, diff = ls - thr * n;
+    const qc = diff / (ls * qs * qs), lc = thr / ls - 2 * diff / (qs * qs), k = qc * ls * ls;
+    const sched = [];
+    for (let i = 0; i < ls; i++) sched.push(i * thr / ls);
+    for (let i = ls; i < n; i++) sched.push(qc * i * i + lc * i + k);
+    return [...sched.map(x => 1 - x), 0];
+  }
+  return [...out, 0];
+}
+
 export function computeSchedulerKnots(preset, steps, shiftStr = '') {
   const name = String(preset || '').trim().toLowerCase();
-  if (!['linear', 'simple', 'sgm_uniform', 'karras', 'beta'].includes(name)) return '';
+  if (!SCHED_PRESETS.includes(name)) return '';
   const n = Math.max(2, Math.min(60, Math.round(Number(steps) > 0 ? Number(steps) : 20)));
   const mShift = String(shiftStr || '').match(/([0-9]+(?:\.[0-9]+)?)/);
   let s = mShift ? parseFloat(mShift[1]) : 3.0;
   if (!Number.isFinite(s) || s <= 0) s = 3.0;
   s = Math.max(0.5, Math.min(20.0, s));
 
+  if (SCHED_COMFY.includes(name)) {
+    const vals = [];
+    _comfySchedule(name, n, s).forEach((raw, i, arr) => {
+      let v = i === 0 ? 1 : (i === arr.length - 1 ? 0 : Math.round(Math.max(0.0001, Math.min(0.9999, raw)) * 10000) / 10000);
+      if (i > 0 && i < arr.length - 1 && v >= vals[vals.length - 1]) v = Math.round(Math.max(0.0001, vals[vals.length - 1] - 0.0001) * 10000) / 10000;
+      vals.push(v);
+    });
+    return vals.map(v => String(Number(v.toFixed(4)))).join(',');
+  }
   const vals = [];
   const rho = 7.0, smin = 0.02, smax = 1.0;
   const minInv = Math.pow(smin, 1.0 / rho), maxInv = Math.pow(smax, 1.0 / rho);
@@ -722,7 +786,7 @@ export function isPika6Knots(s) {
 
 function _vsRecomputeSchedulerKnots(stepsOverride) {
   const preset = document.getElementById('pvScheduler')?.value || '';
-  if (!['linear', 'simple', 'sgm_uniform', 'karras', 'beta'].includes(preset)) return false;
+  if (!SCHED_PRESETS.includes(preset)) return false;
   const rawSteps = stepsOverride !== undefined ? stepsOverride : Number(document.getElementById('pvSteps')?.value || 0);
   const effSteps = rawSteps > 0 ? rawSteps : 20;
   const kEl = document.getElementById('pvKnots');

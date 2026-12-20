@@ -1429,6 +1429,12 @@
                   <option value="sgm_uniform">SGM Uniform</option>
                   <option value="karras">Karras</option>
                   <option value="beta">Beta (平滑收尾)</option>
+                  <option value="normal" title="和 ComfyUI 的 normal 同一公式（套 H3 的 shift）">Normal (ComfyUI)</option><!-- Local -->
+                  <option value="beta57" title="beta 调度 alpha 0.5 / beta 0.7（RES4LYF 的 beta57），开头和收尾步更密">Beta57</option>
+                  <option value="beta_comfy" title="和 ComfyUI 的 beta 同一公式（alpha=beta=0.6）">Beta (ComfyUI 0.6/0.6)</option>
+                  <option value="exponential" title="和 ComfyUI 的 exponential 同一公式">Exponential</option>
+                  <option value="kl_optimal" title="和 ComfyUI 的 kl_optimal 同一公式">KL Optimal</option>
+                  <option value="linear_quadratic" title="和 ComfyUI 的 linear_quadratic 同一公式（不套 shift）">Linear Quadratic</option>
                   <option value="pika6" title="Pika 官方 6 步：lcm 采样、CFG 1、固定这组 sigmas（配 Pika Flex LoRA 用）">Pika 6 步 (lcm · 官方 sigmas)</option>
                   <option value="custom">自定义手填</option>
                 </select>

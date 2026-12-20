@@ -895,10 +895,69 @@ def validate_knots_csv(raw_knots: str) -> str:
     return ",".join(f"{v:g}" for v in vals)
 
 
+# Local: ComfyUI-style schedules on H3's flow sigmas; mirrors computeSchedulerKnots() in video-swap.js.
+_SCHED_COMFY = ("normal", "beta57", "beta_comfy", "exponential", "kl_optimal", "linear_quadratic")
+
+
+def _beta_ppf(p: float, a: float, b: float) -> float:
+    def cf(a: float, b: float, x: float) -> float:
+        tiny = 1e-30
+        c, d = 1.0, 1.0 - (a + b) * x / (a + 1.0)
+        d = 1.0 / (d if abs(d) > tiny else tiny)
+        h = d
+        for m in range(1, 201):
+            m2 = 2 * m
+            for aa in (m * (b - m) * x / ((a + m2 - 1) * (a + m2)), -(a + m) * (a + b + m) * x / ((a + m2) * (a + m2 + 1))):
+                d = 1.0 + aa * d
+                d = 1.0 / (d if abs(d) > tiny else tiny)
+                c = 1.0 + aa / c
+                c = c if abs(c) > tiny else tiny
+                h *= d * c
+            if abs(d * c - 1.0) < 1e-12:
+                break
+        return h
+
+    def cdf(x: float) -> float:
+        if x <= 0.0:
+            return 0.0
+        if x >= 1.0:
+            return 1.0
+        bt = math.exp(math.lgamma(a + b) - math.lgamma(a) - math.lgamma(b) + a * math.log(x) + b * math.log(1.0 - x))
+        return bt * cf(a, b, x) / a if x < (a + 1.0) / (a + b + 2.0) else 1.0 - bt * cf(b, a, 1.0 - x) / b
+
+    lo, hi = 0.0, 1.0
+    for _ in range(60):
+        mid = (lo + hi) / 2.0
+        lo, hi = (mid, hi) if cdf(mid) < p else (lo, mid)
+    return (lo + hi) / 2.0
+
+
+def _comfy_schedule(name: str, n: int, s: float) -> list[float]:
+    sh = lambda t: (s * t) / (1.0 + (s - 1.0) * t)
+    sig_min = sh(0.001)
+    if name == "normal":
+        out = [sh(1.0 + (sig_min - 1.0) * i / (n - 1)) if n > 1 else 1.0 for i in range(n)]
+    elif name in ("beta57", "beta_comfy"):
+        a, b = (0.5, 0.7) if name == "beta57" else (0.6, 0.6)
+        out = [sh((round(_beta_ppf(1.0 - i / n, a, b) * 999) + 1) / 1000.0) for i in range(n)]
+    elif name == "exponential":
+        out = [math.exp(math.log(sig_min) * (i / (n - 1) if n > 1 else 0.0)) for i in range(n)]
+    elif name == "kl_optimal":
+        out = [math.tan(r * math.atan(sig_min) + (1 - r) * math.atan(1.0)) for r in ((i / (n - 1) if n > 1 else 0.0) for i in range(n))]
+    else:  # linear_quadratic, not shifted (as in ComfyUI)
+        thr, ls = 0.025, n // 2
+        qs, diff = n - ls, n // 2 - 0.025 * n
+        qc, lc = diff / (ls * qs * qs), thr / ls - 2 * diff / (qs * qs)
+        k = qc * ls * ls
+        sched = [i * thr / ls for i in range(ls)] + [qc * i * i + lc * i + k for i in range(ls, n)]
+        return [1.0 - x for x in sched] + [0.0]
+    return out + [0.0]
+
+
 def generate_scheduler_knots(preset: str, steps: int = 20, shift: float = 3.0) -> str:
     """Compute strictly decreasing `--knots` sigma schedules for common scheduler presets."""
     name = (preset or "").strip().lower()
-    if name not in ("linear", "simple", "sgm_uniform", "karras", "beta"):
+    if name not in ("linear", "simple", "sgm_uniform", "karras", "beta", *_SCHED_COMFY):
         raise ValueError(f"Unsupported scheduler preset: {preset}")
     n = max(2, min(60, int(steps or 20)))
     try:
@@ -908,6 +967,16 @@ def generate_scheduler_knots(preset: str, steps: int = 20, shift: float = 3.0) -
     if not math.isfinite(s) or s <= 0.0:
         s = 3.0
     s = max(0.5, min(20.0, s))
+
+    if name in _SCHED_COMFY:
+        raw_vals = _comfy_schedule(name, n, s)
+        out: list[float] = []
+        for i, raw in enumerate(raw_vals):
+            v = 1.0 if i == 0 else 0.0 if i == len(raw_vals) - 1 else round(max(0.0001, min(0.9999, raw)), 4)
+            if 0 < i < len(raw_vals) - 1 and v >= out[-1]:
+                v = round(max(0.0001, out[-1] - 0.0001), 4)
+            out.append(v)
+        return validate_knots_csv(",".join(f"{v:g}" for v in out))
 
     vals: list[float] = []
     rho = 7.0
