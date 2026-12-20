@@ -1226,7 +1226,8 @@ def _has_audio_slice_suffix(audio_arg: str) -> bool:
     val = (audio_arg or "").strip()
     if not val or val.lower() in ("none", "generate", "forced"):
         return False
-    return bool(re.search(r":[0-9]+(?:\.[0-9]+)?-[0-9]+(?:\.[0-9]+)?$", val))
+    # tela takes plain seconds or s / ms units on either end (`:0s-1500ms`)
+    return bool(re.search(r":[0-9]+(?:\.[0-9]+)?(?:s|ms)?-[0-9]+(?:\.[0-9]+)?(?:s|ms)?$", val, re.I))
 
 
 def _infer_default_total_steps(
@@ -1355,12 +1356,17 @@ def _build_latent_upscaler_cli_spec(
     audio_arg: str = "",
     use_window: bool = False,
     tela_caps: dict[str, Any] | None = None,
+    refine_steps: int = 0,
+    stage2_sampler: str = "",
 ) -> tuple[str, dict[str, Any]]:
     """Builds validated `--latent-upscaler` CLI spec (`split`, `refine`, or `upscale_only`, tela v0.5.20+)."""
     raw = (latent_upscaler or "off").strip()
     low = raw.lower()
     if not raw or low in ("off", "none"):
         return "", {"scale": 1.0, "size": "", "mode": "split", "s1": 0, "s2": 0, "refine_base_steps": 0, "refine_stage2_steps": 0}
+    same_size = low == "same_size"  # Local: tela 0.5.26 `none:denoise=<d>` in-place refine, no upscaler weights
+    if same_size:
+        mode = "refine"
 
     compute_tela_capabilities = app_attr("compute_tela_capabilities", _default_compute_tela_capabilities)
     tela_ver = str(doc.get("tela_version") or "")
@@ -1377,7 +1383,19 @@ def _build_latent_upscaler_cli_spec(
             fix_patch={"latent_upscaler": "off"},
         )
 
-    lu_list = scan.get("available_latent_upscalers") or []
+    if (same_size or int(refine_steps or 0) > 0 or (stage2_sampler or "").strip()) and not caps.get("latent_refine_mods"):
+        _add_conflict(
+            conflicts,
+            cid="latent_refine_mods_requires_0526",
+            layer="L0",
+            severity="error",
+            hard=True,
+            message=f"同尺寸精修、二采步数和二采采样器需要 tela 0.5.26 以上（当前为 tela {tela_ver or '未知'}）。",
+            fix_label="恢复默认",
+            fix_patch={"latent_upscaler_steps": 0, "latent_upscaler_sampler": "",
+                       **({"latent_upscaler": "off"} if same_size else {})},
+        )
+    lu_list = [] if same_size else (scan.get("available_latent_upscalers") or [])
     matched: dict[str, Any] = {}
     want_lms = low in ("lms_v01", "lms-v01", "lms")
     want_3dconv = low in ("3d_conv_v1", "3dconv_v1", "3d-conv-v1")
@@ -1405,6 +1423,8 @@ def _build_latent_upscaler_cli_spec(
             base_tok = str(matched.get("abs_path") or matched["filename"]).replace("\\", "/")
         else:
             base_tok = str(matched["filename"]).replace("\\", "/")
+    elif same_size:
+        base_tok = "none"
     else:
         base_tok = raw.replace("\\", "/")
         if caps.get("latent_upscaler") and not Path(raw).is_file():
@@ -1447,7 +1467,7 @@ def _build_latent_upscaler_cli_spec(
             fix_label="关闭潜空间超分",
             fix_patch={"latent_upscaler": "off"},
         )
-    if _has_audio_slice_suffix(audio_arg):
+    if _has_audio_slice_suffix(audio_arg) and not caps.get("latent_audio_window"):  # Local: tela 0.5.26 allows it (#460)
         _add_conflict(
             conflicts,
             cid="latent_upscaler_audio_slice_mutex",
@@ -1581,6 +1601,9 @@ def _build_latent_upscaler_cli_spec(
         )
         refine_stage2_steps = max(min(refine_base_steps, 4), math.ceil(refine_base_steps * dn))
         parts.append(f"denoise={dn:g}")
+        if int(refine_steps or 0) > 0:  # Local: tela 0.5.26 resampled refine steps
+            refine_stage2_steps = int(refine_steps)
+            parts.append(f"steps={int(refine_steps)}")
     else:
         # upscale_only mode: no :<S1>+<S2> and no :denoise=; upstream rejects --dwd-adapter here
         if has_dwd:
@@ -1595,9 +1618,15 @@ def _build_latent_upscaler_cli_spec(
                 fix_patch={"latent_upscaler_mode": "split"},
             )
 
+    smp = (stage2_sampler or "").strip().lower()
+    if smp and smp != "auto" and lu_mode != "upscale_only":  # Local: tela 0.5.26 stage-2 sampler (not for upscale_only)
+        parts.append(f"sampler={smp}")
+
     sz_raw = (size or "").strip().lower()
     sc_val = float(scale if scale and scale > 0 else 2.0)
-    if sz_raw:
+    if same_size:
+        sz_raw, sc_val = "", 1.0
+    elif sz_raw:
         m_sz = re.fullmatch(r"(\d+)x(\d+)", sz_raw)
         sz_w = int(m_sz.group(1)) if m_sz else 0
         sz_h = int(m_sz.group(2)) if m_sz else 0

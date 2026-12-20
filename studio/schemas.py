@@ -52,6 +52,10 @@ class LatentUpscalerMixin(MigratedModel):
     latent_upscaler_size: str = ""
     # Local: canvas = output size; stage 1 renders at canvas × ratio (ComfyUI SelfLift-style). Replaces scale/size.
     latent_upscaler_ratio: float = 0.5
+    # Local: tela 0.5.26 refine-pass overrides (#427): resampled refine steps (0 = tela's own) and the stage-2 sampler
+    # ("" = same as the main sampler). latent_upscaler="same_size" refines in place without upscaling.
+    latent_upscaler_steps: int = 0
+    latent_upscaler_sampler: str = ""
 
 
 class ControlNetMixin(MigratedModel):

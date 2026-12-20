@@ -8,9 +8,9 @@ then the locked prefix is trimmed and all bodies are concatenated.
 
 Verified on tela 0.5.20 (2026-12-13): locked frames ~45 dB, overlap audio corr 1.00.
 Continuation + ``--latent-upscaler``: tela 0.5.24 keeps the video lock through stage 2 (sfumato-ai/tela#349, PR #446;
-verified 45.96 dB on the locked frames), but still refuses the overlap audio lock (``--audio <canvas>:0s-<ms>``)
-together with the latent upscaler, so continued segments still skip the latent stage and render directly at the
-final size until tela accepts that audio window (sfumato-ai/tela#460).
+verified 45.96 dB on the locked frames). Before tela 0.5.26 the overlap audio lock (``--audio <canvas>:0s-<ms>``) was
+refused together with the latent upscaler, so continued segments skipped the latent stage and rendered directly at
+the final size; tela 0.5.26 accepts that audio window (sfumato-ai/tela#460), so they keep the latent stage there.
 """
 
 from __future__ import annotations
@@ -1064,7 +1064,7 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
                 upd["upscaler"] = "off"
                 upd["latent_upscaler"] = "off"
             if cont:
-                if latent_on and str(seg.get("upscale") or "inherit") != "off":
+                if latent_on and str(seg.get("upscale") or "inherit") != "off" and not deps.get("latent_audio_window"):
                     upd["latent_upscaler"] = "off"
                     upd["aspect"] = "custom"
                     upd["size"] = _final_size(base, deps["resolve_video_size"])

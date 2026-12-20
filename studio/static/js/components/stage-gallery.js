@@ -98,6 +98,8 @@ function _sgApplyLatentUpscaleParams(kind, px, p) {
   syncLatentUpscale(kind, 's2', p.latent_upscaler_s2 || 0);
   syncLatentUpscale(kind, 'denoise', p.latent_upscaler_denoise ?? 0.45);
   if (p.latent_upscaler_ratio != null) syncLatentUpscale(kind, 'ratio', p.latent_upscaler_ratio);  // Local
+  syncLatentUpscale(kind, 'steps', p.latent_upscaler_steps || 0);
+  syncLatentUpscale(kind, 'sampler', p.latent_upscaler_sampler || '');
 }
 
 function _sgApplyV0521Fields(px, p) {
@@ -377,10 +379,12 @@ export function renderStageParamsFold(kind, item) {
   let latentTxt = '';
   if (luName && !['off', 'none'].includes(luName.toLowerCase())) {
     const mode = String(p.latent_upscaler_mode || 'split').toLowerCase();
-    const bits = [luName];
-    if (mode === 'refine') {
-      bits.push('upscale+refine');
+    const sameSize = luName.toLowerCase() === 'same_size';
+    const bits = [sameSize ? _T('同尺寸精修') : luName];
+    if (mode === 'refine' || sameSize) {
+      if (!sameSize) bits.push('upscale+refine');
       if (p.latent_upscaler_denoise != null) bits.push(`${_T('重绘强度')} ${p.latent_upscaler_denoise}`);
+      if (Number(p.latent_upscaler_steps) > 0) bits.push(`${_T('精修')} ${p.latent_upscaler_steps} ${_T('步')}`);
     } else if (mode === 'upscale_only') {
       bits.push(`upscale_only（${_T('只放大不重采')}）`);
     } else {
@@ -388,6 +392,7 @@ export function renderStageParamsFold(kind, item) {
       if (p.latent_upscaler_ratio) bits.push(`${_T('小图')} ${p.latent_upscaler_ratio}×`);
       if (Number(p.latent_upscaler_s2) > 0) bits.push(`${_T('二采')} ${p.latent_upscaler_s2} ${_T('步')}`);
     }
+    if (p.latent_upscaler_sampler && mode !== 'upscale_only') bits.push(`${_T('二采采样器')} ${p.latent_upscaler_sampler}`);
     latentTxt = bits.join(' · ');
   }
   const sizeTxt = String(m.size || (p.aspect && p.mp ? `${p.aspect} · ${p.mp}` : p.size || '')).trim();

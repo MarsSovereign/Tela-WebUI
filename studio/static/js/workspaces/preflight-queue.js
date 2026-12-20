@@ -548,6 +548,8 @@ function _pqSharedLatentUpscaleFields(st) {
     latent_upscaler_split_sigma: null,
     latent_upscaler_denoise: numOr(st.latentUpscalerDenoise, 0.45),
     latent_upscaler_ratio: latentRatioOf(st),
+    latent_upscaler_steps: st.latentUpscalerSteps > 0 ? Math.round(numOr(st.latentUpscalerSteps, 0)) : 0,
+    latent_upscaler_sampler: st.latentUpscalerSampler || '',
   };
 }
 
@@ -1000,6 +1002,8 @@ function _pqPatchLatentUpscaler(kind, px, patch) {
   if (patch.latent_upscaler_s2 != null) { _pqSetVal(px + 'LuS2', patch.latent_upscaler_s2 || ''); syncLatentUpscale(kind, 's2', patch.latent_upscaler_s2); }
   if (patch.latent_upscaler_denoise != null) { _pqSetVal(px + 'LuDenoise', patch.latent_upscaler_denoise); syncLatentUpscale(kind, 'denoise', patch.latent_upscaler_denoise); }
   if (patch.latent_upscaler_ratio != null) { _pqSetVal(px + 'LuRatio', patch.latent_upscaler_ratio); syncLatentUpscale(kind, 'ratio', patch.latent_upscaler_ratio); }
+  if (patch.latent_upscaler_steps != null) syncLatentUpscale(kind, 'steps', patch.latent_upscaler_steps);
+  if (patch.latent_upscaler_sampler != null) syncLatentUpscale(kind, 'sampler', patch.latent_upscaler_sampler);
 }
 
 function _pqPatchV0521Fields(px, patch) {

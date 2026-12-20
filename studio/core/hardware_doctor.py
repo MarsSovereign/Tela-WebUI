@@ -1073,6 +1073,7 @@ def _probe_tela_cli_capabilities() -> dict[str, bool]:
         "spectral": "--spectral" in help_txt,  # Local: tela 0.5.23
         "spectral_speed": "|speed" in help_txt,  # Local: tela 0.5.24
         "step_cache_liteca": "liteca" in help_txt,  # Local: tela 0.5.24
+        "latent_refine_mods": ":sampler=<name>" in help_txt,  # Local: tela 0.5.26 (#427 / PR #479)
     }
     with caps_lock:
         caps_cache["sig"] = sig
@@ -1169,6 +1170,10 @@ def compute_tela_capabilities(ver: str, *, probe_cli: bool = False) -> dict[str,
         "spectral": bool(cli_caps.get("spectral") or ver_at_least(ver, (0, 5, 23))),  # Local
         "spectral_speed": bool(cli_caps.get("spectral_speed") or ver_at_least(ver, (0, 5, 24))),  # Local
         "step_cache_liteca": bool(cli_caps.get("step_cache_liteca") or ver_at_least(ver, (0, 5, 24))),  # Local
+        # Local: tela 0.5.26 — refine :steps= / :sampler= / same-size `none:denoise=` (#427), and the latent upscaler
+        # together with a locked `--audio <path>:START-END` window (#460). Unknown versions don't get these.
+        "latent_refine_mods": bool(cli_caps.get("latent_refine_mods") or (parsed is not None and parsed >= (0, 5, 26))),
+        "latent_audio_window": bool(cli_caps.get("latent_refine_mods") or (parsed is not None and parsed >= (0, 5, 26))),
         "metadata": bool(cli_caps.get("metadata") or ver_0521),
         "unpruned_adaln": bool(ver_0521),
         "recommended_version": rec_ver,

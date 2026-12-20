@@ -268,7 +268,17 @@ def seq_dispatch(req: Any, cfg: dict[str, Any], doc: dict[str, Any]) -> dict[str
         "write_meta": _write_output_meta, "record_last_run": _record_last_run,
         "canceled": lambda: tasks.cancel_flag,
         "model_roots": [d for d in [cfg.get("models_dir"), *(cfg.get("extra_models_dirs") or [])] if d],
+        "latent_audio_window": _latent_audio_window_ok(),
     })
+
+
+def _latent_audio_window_ok() -> bool:
+    """tela 0.5.26+ lets a continued segment keep the latent second pass with its overlap audio locked (#460)."""
+    try:
+        from studio.core.hardware_doctor import compute_tela_capabilities, get_tela_version
+        return bool(compute_tela_capabilities(get_tela_version(), probe_cli=True).get("latent_audio_window"))
+    except Exception:
+        return False
 
 
 def seq_inject(plan: dict[str, Any], req: Any) -> None:
@@ -753,7 +763,8 @@ def latent_split_sizes(req, target_size: str) -> tuple[str, str]:
     lu = str(getattr(req, "latent_upscaler", "off") or "off").strip().lower()
     m = re.fullmatch(r"(\d+)x(\d+)", str(target_size or "").strip().lower())
     # an explicit latent_upscaler_size (API callers, old payloads) keeps the old meaning: canvas = stage 1
-    if lu in ("", "off", "none") or not m or str(getattr(req, "latent_upscaler_size", "") or "").strip():
+    # same_size (tela 0.5.26 in-place refine) renders stage 1 at the canvas size too
+    if lu in ("", "off", "none", "same_size") or not m or str(getattr(req, "latent_upscaler_size", "") or "").strip():
         return target_size, ""
     try:
         r = float(getattr(req, "latent_upscaler_ratio", 0.5) or 0.5)

@@ -509,6 +509,7 @@ export function populateModelSelectors() {
   });
   const luExtraOpts = extraLus.map(u => `<option value="${esc(u.filename)}" data-i18n-skip>${esc(u.filename)} (${u.size_gb}G)</option>`).join('');
   const luHtml = `<option value="off">关闭</option><option value="auto">自动选择已装的放大模型</option>`
+    + `<option value="same_size">不放大 · 同尺寸精修（tela 0.5.26+）</option>`
     + `<option value="3d_conv_v1">H3 3D-Conv v1 · 自然通用${has3d ? ' · 已就绪' : ' (未下载)'}</option>`
     + `<option value="lms_v01">H3 LMS v0.1 · 锐度增强${hasLms ? ' · 已就绪' : ' (未下载)'}</option>${luExtraOpts}`;
   _spFillKeep('pvLatentUpscaler', luHtml, state.video.latentUpscaler || 'off');
@@ -1072,7 +1073,7 @@ export function _calcPipelineSizeInfo(kind) {
   const luRatio = latentRatioOf(st);
   let stage2Size = canvasSize;
   let luScale = 1;
-  if (luEnabled) {
+  if (luEnabled && luLow !== 'same_size') {  // same_size: tela 0.5.26 in-place refine, stage 1 = canvas
     const m = String(canvasSize).match(/^(\d+)x(\d+)$/i);
     if (m) {
       const r32 = v => Math.max(128, Math.round(v * luRatio / 32) * 32);
@@ -1080,7 +1081,7 @@ export function _calcPipelineSizeInfo(kind) {
       luScale = Math.round((1 / luRatio) * 100) / 100;
     }
   }
-  const luLabel = luLow.includes('lms') ? 'LMS v0.1' : (luLow === '3d_conv_v1' || luLow.includes('3d_conv') ? '3D-Conv v1' : '潜空间二采');
+  const luLabel = luLow === 'same_size' ? '同尺寸精修' : luLow.includes('lms') ? 'LMS v0.1' : (luLow === '3d_conv_v1' || luLow.includes('3d_conv') ? '3D-Conv v1' : '潜空间二采');
 
   const up = String(st.upscaler || 'off').trim();
   const upLow = up.toLowerCase();
@@ -1280,15 +1281,33 @@ export function syncLatentUpscale(kind, field, val) {
     st.latentUpscalerSplitSigma = String(val || '').trim();
   } else if (field === 'denoise') {
     st.latentUpscalerDenoise = Math.max(0.05, Math.min(1.0, numOr(val, 0.45)));
+  } else if (field === 'steps') {
+    const s = String(val ?? '').trim();
+    st.latentUpscalerSteps = s ? Math.max(0, Math.round(numOr(s, 0))) : 0;
+    const stEl = document.getElementById(px + 'LuSteps');
+    if (stEl && document.activeElement !== stEl) stEl.value = st.latentUpscalerSteps > 0 ? String(st.latentUpscalerSteps) : '';
+  } else if (field === 'sampler') {
+    st.latentUpscalerSampler = String(val || '');
+    const smEl = document.getElementById(px + 'LuSampler');
+    if (smEl && document.activeElement !== smEl) smEl.value = st.latentUpscalerSampler;
   } else if (field === 'ratio') {
     const r = Number(val);
     if (String(val ?? '').trim() !== '' && Number.isFinite(r)) st.latentUpscalerRatio = Math.min(0.95, Math.max(0.25, r));
     const rEl = document.getElementById(px + 'LuRatio');
     if (rEl && document.activeElement !== rEl) rEl.value = String(latentRatioOf(st));
   }
+  // same_size (tela 0.5.26 `none:denoise=`) only refines in place: always refine mode, no small-image ratio
+  const sameSize = st.latentUpscaler === 'same_size';
+  if (sameSize) st.latentUpscalerMode = 'refine';
+  const modeEl = document.getElementById(px + 'LuMode');
+  if (modeEl) { modeEl.disabled = sameSize; if (sameSize) modeEl.value = 'refine'; }
+  const ratioEl = document.getElementById(px + 'LuRatio');
+  if (ratioEl) ratioEl.disabled = sameSize;
   const lm = st.latentUpscalerMode || 'split';
   document.getElementById(px + 'LuSplitRow')?.classList?.toggle('hidden', lm !== 'split');
   document.getElementById(px + 'LuRefineRow')?.classList?.toggle('hidden', lm !== 'refine');
+  document.getElementById(px + 'LuStage2Row')?.classList?.toggle('hidden', lm === 'upscale_only');
+  document.getElementById(px + 'LuStepsBox')?.classList?.toggle('hidden', lm !== 'refine');
   _refreshRefineStepsHint(kind);
   _refreshSplitHint(kind);
   _refreshLuModeHint(kind);
@@ -1335,14 +1354,18 @@ export function _refreshRefineStepsHint(kind, luMeta = null) {
     baseSteps = rawSteps > 0 ? rawSteps : defSteps;
     stage2Steps = Math.max(Math.min(baseSteps, 4), Math.ceil(baseSteps * dn));
   }
-  // Local: tela takes no stage-2 step count for this mode; it derives it from the stage-1 steps and denoise
-  el.textContent = `放大后精修约 ${stage2Steps} 步（一采 ${baseSteps} 步 × denoise ${dn.toFixed(2)}，由 tela 自动算）`;
+  const what = st.latentUpscaler === 'same_size' ? '原尺寸精修' : '放大后精修';
+  const manual = Number(st.latentUpscalerSteps) > 0 ? Math.round(Number(st.latentUpscalerSteps)) : 0;
+  // Local: without a step count tela derives it from the stage-1 steps and denoise; tela 0.5.26 takes :steps=<n>
+  el.textContent = manual
+    ? `${what} ${manual} 步（手动设定）`
+    : `${what}约 ${stage2Steps} 步（一采 ${baseSteps} 步 × denoise ${dn.toFixed(2)}，由 tela 自动算）`;
 }
 
 // Local: one plain sentence under the mode picker saying what the selected mode does
 const LU_MODE_HINTS = {
   split: '类 SelfLift：一套步数切成两段，前面的步数在小图上跑，用潜空间放大模型放大后，剩下的步数在画布尺寸上跑完。',
-  refine: 'upscale+refine：小图先按一采步数完整跑完 → 用潜空间放大模型放大到画布尺寸 → 再用一采的同一个模型和设置加噪精修。精修步数没法单独设，由 tela 按「一采步数 × denoise」算。',
+  refine: 'upscale+refine：小图先按一采步数完整跑完 → 用潜空间放大模型放大到画布尺寸 → 再用一采的同一个模型和设置加噪精修。精修步数默认由 tela 按「一采步数 × denoise」算，也可以手动填。选「不放大 · 同尺寸精修」时跳过放大，直接在画布尺寸上加噪精修。',
   upscale_only: '只放大不重采：小图完整跑完 → 用潜空间放大模型放大到画布尺寸 → 直接解码出片，不再采样。',
 };
 

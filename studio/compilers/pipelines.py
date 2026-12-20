@@ -1484,6 +1484,8 @@ def compile_video_plan(
             audio_arg=audio_arg,
             use_window=bool(use_window or any(tok == "--window-frames" for tok in extra_tokens)),
             tela_caps=tela_caps_vid,
+            refine_steps=int(getattr(req, "latent_upscaler_steps", 0) or 0),
+            stage2_sampler=str(getattr(req, "latent_upscaler_sampler", "") or ""),
         )
         chained_two_pass = bool(lu_spec and upscaler_spec)
         if upscaler_spec and not chained_two_pass:
@@ -2371,6 +2373,8 @@ def compile_swap_plan(
         audio_arg=eff_audio,
         use_window=bool(use_window or any(tok == "--window-frames" for tok in extra_tokens)),
         tela_caps=tela_caps_swap,
+        refine_steps=int(getattr(req, "latent_upscaler_steps", 0) or 0),
+        stage2_sampler=str(getattr(req, "latent_upscaler_sampler", "") or ""),
     )
     chained_two_pass_sw = bool(lu_spec_sw and upscaler_spec)
     if upscaler_spec and not chained_two_pass_sw:
