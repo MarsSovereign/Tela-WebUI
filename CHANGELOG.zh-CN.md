@@ -7,7 +7,7 @@
 
 ---
 
-## 未发布
+## 2026.12.20
 
 ### 新功能
 - **更多调度器**：调度器列表新增 Normal、Beta57、Beta（ComfyUI 0.6/0.6）、Exponential、KL Optimal、Linear Quadratic。公式和 ComfyUI 同名调度器一致，套用 H3 的 shift（已对照 ComfyUI 自己算出的 sigma），ComfyUI 配方里用的调度器可以直接在这里选。

@@ -7,7 +7,7 @@ The history of upstream Tela Studio up to v0.5.1, which this fork is built on, i
 
 ---
 
-## Unreleased
+## 2026.12.20
 
 ### New
 - **More schedulers**: Normal, Beta57, Beta (ComfyUI 0.6/0.6), Exponential, KL Optimal and Linear Quadratic join the scheduler list. They use the same formulas as the ComfyUI schedulers of the same name on H3's shifted sigmas (checked against ComfyUI's own output), so a ComfyUI recipe's scheduler can be picked here directly.
