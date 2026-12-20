@@ -332,6 +332,17 @@ export function copyStagePrompt(kind) {
   }
 }
 
+// Local: the scheduler is named from what the render recorded; hand-typed (or unrecorded) sigmas show as numbers
+function _schedulerLabel(knots, preset) {
+  const T = s => _sgGetI18n()?.text?.(s) ?? s;
+  const name = String(preset || '').trim();
+  if (name && name !== 'custom') {
+    const label = document.querySelector?.(`#pvScheduler option[value="${name}"]`)?.textContent?.trim() || name;
+    return `${T('调度器')} ${label}`;
+  }
+  return `${T('自定义 sigmas')} ${knots.join(' ')}`;
+}
+
 export function renderStageParamsFold(kind, item) {
   const fold = document.getElementById(`stParamsFold-${kind}`);
   const briefEl = document.getElementById(`stParamsBrief-${kind}`);
@@ -382,11 +393,19 @@ export function renderStageParamsFold(kind, item) {
   const sizeTxt = String(m.size || (p.aspect && p.mp ? `${p.aspect} · ${p.mp}` : p.size || '')).trim();
   const secVal = m.seconds ?? m.duration ?? p.seconds ?? '';
   const durTxt = [secVal ? `${secVal}s` : '', m.frames ? `${m.frames}f` : ''].filter(Boolean).join(' / ');
-  const sampTxt = [
-    p.sampler && p.sampler !== 'auto' ? p.sampler : '',
-    p.steps ? `${p.steps} steps` : '',
-    p.cfg != null ? `CFG ${p.cfg}` : '',
-  ].filter(Boolean).join(' · ');
+  // Local: the full sampling setup — main line, the sigmas actually used, then only the extras that were on
+  const knots = String(p.knots || '').split(',').map(s => s.trim()).filter(Boolean);
+  const stepsN = knots.length > 1 ? knots.length - 1 : Number(p.steps) || 0;
+  const _on = v => v != null && String(v).trim() !== '' && !['off', 'none', 'auto'].includes(String(v).trim().toLowerCase());
+  const sampLines = [
+    [p.sampler && p.sampler !== 'auto' ? p.sampler : '', stepsN ? `${stepsN} ${_T('步')}` : '',
+      p.cfg != null ? `CFG ${p.cfg}` : '', p.shift ? `shift ${p.shift}` : ''].filter(Boolean).join(' · '),
+    knots.length > 1 ? _schedulerLabel(knots, p.scheduler_preset) : '',
+    [_on(p.dwd_adapter) ? `DWD ${_lName(p.dwd_adapter)}` : '', _on(p.guidance) ? `guidance ${p.guidance}` : '',
+      _on(p.slg) ? `SLG ${p.slg}` : '', _on(p.spectral) ? `spectral ${p.spectral}` : '',
+      _on(p.step_cache) ? `step cache ${p.step_cache}${p.step_cache_thresh != null ? ' ' + p.step_cache_thresh : ''}` : ''].filter(Boolean).join(' · '),
+  ];
+  const sampTxt = sampLines.filter(Boolean).join('\n');
   const seedRaw = m.seed ?? p.seed;
   const seedTxt = seedRaw != null && String(seedRaw) !== '' ? String(seedRaw) : '';
   const elapsedTxt = String(item.elapsed_text || (m.elapsed_sec ? `${Math.round(Number(m.elapsed_sec))}s` : '')).trim();
@@ -395,9 +414,9 @@ export function renderStageParamsFold(kind, item) {
     ckpt ? ['Checkpoint', ckpt] : null,
     loraTxt ? ['LoRA', loraTxt] : null,
     latentTxt ? ['潜空间二采', latentTxt] : null,
+    sampTxt ? ['采样参数', sampTxt] : null,
     sizeTxt ? ['分辨率', sizeTxt] : null,
     durTxt ? ['时长 / 帧数', durTxt] : null,
-    sampTxt ? ['采样参数', sampTxt] : null,
     seedTxt ? ['Seed', seedTxt] : null,
     elapsedTxt ? ['耗时', elapsedTxt] : null,
   ].filter(Boolean);
@@ -412,13 +431,15 @@ export function renderStageParamsFold(kind, item) {
   if (briefEl) {
     briefEl.textContent = [sizeTxt, seedTxt ? `seed=${seedTxt}` : '', elapsedTxt].filter(Boolean).join(' · ');
   }
+  // Local: prompt goes last and starts folded; the negative prompt (if any) sits with it
+  const negTxt = String(p.prompt_neg || '').trim();
   const promptBlock = promptTxt
-    ? `<div class="stage-param-prompt"><div class="lbl" style="margin-bottom:4px;"><span>Prompt</span><button type="button" class="btn btn-sm" style="padding:1px 7px;" onclick="copyStagePrompt('${esc(kind)}')">复制</button></div><div data-i18n-skip style="white-space:pre-wrap;word-break:break-word;">${esc(promptTxt)}</div></div>`
+    ? `<details class="stage-param-prompt"><summary><span>Prompt</span><span class="sp-prompt-peek" data-i18n-skip>${esc(promptTxt.replace(/\s+/g, ' ').slice(0, 60))}${promptTxt.length > 60 ? '…' : ''}</span><button type="button" class="btn btn-sm" style="padding:1px 7px;" onclick="event.preventDefault();copyStagePrompt('${esc(kind)}')">复制</button></summary><div data-i18n-skip style="white-space:pre-wrap;word-break:break-word;margin-top:6px;">${esc(promptTxt)}</div>${negTxt ? `<div class="sp-k" style="margin-top:8px;">负面提示词</div><div data-i18n-skip style="white-space:pre-wrap;word-break:break-word;">${esc(negTxt)}</div>` : ''}</details>`
     : '';
   const gridBlock = items.length
-    ? `<div class="stage-params-grid">${items.map(([k, v]) => `<div class="stage-param-item"><div class="sp-k">${esc(k)}</div><div class="sp-v" data-i18n-skip style="white-space:pre-line;">${esc(v)}</div></div>`).join('')}</div>`
+    ? `<div class="stage-params-grid">${items.map(([k, v]) => `<div class="stage-param-item${['Checkpoint', 'LoRA', '潜空间二采', '采样参数'].includes(k) ? ' sp-wide' : ''}"><div class="sp-k">${esc(k)}</div><div class="sp-v" data-i18n-skip style="white-space:pre-line;">${esc(v)}</div></div>`).join('')}</div>`
     : '';
-  bodyEl.innerHTML = promptBlock + gridBlock;
+  bodyEl.innerHTML = gridBlock + promptBlock;
 }
 
 export function renderActiveStage() {
@@ -872,6 +893,7 @@ export function applyMetaParamsToWorkspace(kind, rawParams, opts = {}) {
     _sgSetIfOpt('pvSampler', p.sampler || 'auto', 'auto');
     document.getElementById('pvSteps').value = p.knots ? 0 : (p.steps ?? 0);
     document.getElementById('pvKnots').value = p.knots || '';
+    _sgSetIfOpt('pvScheduler', p.knots ? (p.scheduler_preset || 'custom') : '', '');  // Local: reuse brings the scheduler back too
     document.getElementById('pvShift').value = p.shift || '';
     document.getElementById('pvCfg').value = p.cfg ?? 1.0;
     document.getElementById('pvNegWrap').classList.toggle('hidden', Number(p.cfg || 1) <= 1);

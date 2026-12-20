@@ -93,6 +93,7 @@ class CommonGenMixin(PostUpscalerMixin):
     cfg: float = 1.0
     shift: str = ""
     knots: str = ""
+    scheduler_preset: str = ""  # Local: the scheduler the sigmas came from, kept in the render record for the params panel
     seed: int = -1
     out_name: str = ""
     batch_count: int = 1

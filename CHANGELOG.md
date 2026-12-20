@@ -16,6 +16,7 @@ The history of upstream Tela Studio up to v0.5.1, which this fork is built on, i
 - **Hide preview / hide recent works**: buttons next to the result stage title and the recent-works title hide the result (and its parameters and prompt) or the thumbnails, for when others are around; the choice is remembered on the next start, and hiding the preview pauses playback. Idea from upstream Studio v0.5.5.
 
 ### Changed
+- **Generation params panel tidied**: the prompt (with the negative prompt, if any) moved to the bottom and starts folded, with a one-line peek and Copy; sampling now shows everything that ran — sampler, steps, CFG, shift, the scheduler by name (numbers only for hand-typed sigmas), plus DWD / guidance / SLG / spectral / step cache when they were on. Long items take a full row, short ones sit in pairs. Renders now record the scheduler name, and Reuse brings it back.
 - **tela 0.5.25**: best compatible version (Mie-Tela runtime updated too). Fixes a buzz in the audio when Spark and Spectral are on together, plus hot-path fixes; no Studio changes needed.
 - **Saved recipes dropdown**: hover a saved recipe to rename or delete it right in the list (no need to select it first); the current recipe is highlighted.
 

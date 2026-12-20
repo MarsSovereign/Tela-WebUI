@@ -764,6 +764,7 @@ function _pqBuildVideoPayload(forSubmit = false) {
     cfg: carrySampling ? (Number(document.getElementById('pvCfg').value) || 1.0) : 1.0,
     shift: carrySampling ? document.getElementById('pvShift').value.trim() : '',
     knots: carrySampling ? document.getElementById('pvKnots').value.trim() : '',
+    scheduler_preset: carrySampling && document.getElementById('pvKnots').value.trim() ? (document.getElementById('pvScheduler')?.value || '') : '',  // Local
     spark_mode: carrySampling ? document.getElementById('pvSpark').value : 'auto',
     spark_reblock_reuse: isPro ? (state.video.sparkReblockReuse || document.getElementById('pvSparkReblockReuse')?.value || 'on') : 'on',
     spectral: isPro ? (document.getElementById('pvSpectral')?.value || 'off') : 'off',  // Local: tela 0.5.23

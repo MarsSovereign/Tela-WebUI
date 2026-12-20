@@ -131,3 +131,13 @@ body.hide-stage-preview [id^="st-"] .stage-fold-btn .fold-closed,
 body.hide-stage-gallery #galTitle ~ .stage-fold-btn .fold-closed { display: inline; }
 body.hide-stage-preview .stage-card > [id^="st-"] > :not(.stage-bar) { display: none !important; }
 body.hide-stage-gallery #galRow, body.hide-stage-gallery #galPager { display: none !important; }
+
+/* Local: params panel — wide items span the row; the prompt is a folded block at the bottom */
+.stage-param-item.sp-wide { grid-column: 1 / -1; }
+.stage-param-item.sp-wide .sp-v { word-break: normal; overflow-wrap: anywhere; }
+details.stage-param-prompt > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; font-weight: 600; }
+details.stage-param-prompt > summary::-webkit-details-marker { display: none; }
+details.stage-param-prompt > summary::before { content: '▸'; color: var(--ink-3); font-size: 10px; }
+details.stage-param-prompt[open] > summary::before { content: '▾'; }
+details.stage-param-prompt > summary .sp-prompt-peek { flex: 1; min-width: 0; font-weight: 400; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+details.stage-param-prompt[open] > summary .sp-prompt-peek { visibility: hidden; }
