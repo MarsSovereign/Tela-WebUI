@@ -6055,5 +6055,7 @@
   "时跳过放大": "skips the upscale",
   "直接在画布尺寸上加噪精修": "and refines with noise right at the canvas size",
   "二采步数和二采采样器需要": "second-pass steps and the second-pass sampler need",
-  "以上": "or newer"
+  "以上": "or newer",
+  "潜空间二采的": "the latent second pass in",
+  "不能用在承接段": "mode cannot be used on a continued segment"
 }

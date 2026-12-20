@@ -1064,11 +1064,18 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
                 upd["upscaler"] = "off"
                 upd["latent_upscaler"] = "off"
             if cont:
-                if latent_on and str(seg.get("upscale") or "inherit") != "off" and not deps.get("latent_audio_window"):
+                # tela < 0.5.26 refuses the overlap audio lock with the latent upscaler (#460); 0.5.26 accepts it, but
+                # with --canvas/--mask only in a two-stage mode (split or refine), so upscale_only still skips it
+                lu_mode = str(upd.get("latent_upscaler_mode") or getattr(base, "latent_upscaler_mode", "split") or "split")
+                lu_name = str(upd.get("latent_upscaler") or getattr(base, "latent_upscaler", "") or "").lower()
+                if latent_on and str(seg.get("upscale") or "inherit") != "off" and (
+                        not deps.get("latent_audio_window") or (lu_mode == "upscale_only" and lu_name != "same_size")):
                     upd["latent_upscaler"] = "off"
                     upd["aspect"] = "custom"
                     upd["size"] = _final_size(base, deps["resolve_video_size"])
-                    log(f"[多段] 第 {no} 段承接：tela 还不允许潜空间二采和承接段的声音锁定同时用，本段直接用 {upd['size']} 出片（tela#460）")
+                    why = ("潜空间二采的「只放大不重采」不能用在承接段" if deps.get("latent_audio_window")
+                           else "tela 还不允许潜空间二采和承接段的声音锁定同时用（tela#460）")
+                    log(f"[多段] 第 {no} 段承接：{why}，本段直接用 {upd['size']} 出片")
                 canvas = proj_dir / "work" / f"canvas_{no:02d}_{fp[:8]}.mp4"
                 build_canvas_span(
                     ffmpeg, ffprobe, (hsrc[0], ch) if hsrc else None, (tsrc[0], ct) if tsrc else None, total, canvas,
