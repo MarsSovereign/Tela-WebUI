@@ -113,6 +113,17 @@ class RunTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "绕成了一圈"):
             segments.seq_order([{"continue_next": True}, {"continue_next": True}, {"continue_loop": True}])
 
+    def test_old_project_keeps_its_size_and_its_finished_segments(self) -> None:
+        self.run_seq([self.A], )
+        self.assertEqual(self.calls[0].size, "64x64")
+        man = self.man()
+        man["a"]["takes"][0]["size"] = [640, 1120]
+        (self.proj / "manifest.json").write_text(json.dumps(man), encoding="utf-8")
+        self.calls.clear()
+        with patch.object(segments, "legacy_video_size", lambda a, m, r: "96x64" if r == (640, 1120) else ""):
+            self.run_seq([self.A, self.B])
+        self.assertEqual([(c.prompt, c.aspect, c.size) for c in self.calls], [("b", "custom", "96x64")])
+
     def _made(self) -> dict:
         self.color = "black"
         self.run_seq([{**self.A, "seconds": 7}, self.B])
@@ -165,6 +176,30 @@ class RunTests(unittest.TestCase):
         self.run_seq(segs, anchor=True)
         self.assertEqual([c.prompt for c in self.calls], ["b"])
         self.assertIn("anchor_", self.calls[0].seg_inject["extra_refs"][-1])
+
+
+class SizeTableTests(unittest.TestCase):
+    def test_sizes_follow_comfyui_and_both_tables_agree(self) -> None:
+        import math
+        import re
+        from studio.compilers.media_grid import VIDEO_SIZE_MAP
+        js = (Path(__file__).parents[1] / "studio/static/js/core/store-schema.js").read_text(encoding="utf-8")
+        js = js[js.index("VIDEO_SIZES = {"):]
+        js = js[:js.index("};")]
+        for mp, row in VIDEO_SIZE_MAP.items():
+            line = next(x for x in js.splitlines() if x.strip().startswith(f"'{mp}':"))
+            self.assertEqual(dict(re.findall(r"'([\d:]+)':'(\d+x\d+)'", line)), row)
+            for asp, size in row.items():
+                w, h = map(int, asp.split(":"))
+                s = math.sqrt(float(mp) * 1024 * 1024 / (w * h))
+                self.assertEqual(size, f"{round(w * s / 32) * 32}x{round(h * s / 32) * 32}", (mp, asp))
+
+    def test_only_projects_rendered_at_the_old_size_keep_it(self) -> None:
+        from studio.compilers.media_grid import legacy_video_size as old
+        self.assertEqual(old("9:16", "0.7", (640, 1120)), "640x1120")
+        self.assertEqual(old("9:16", "0.7", (1280, 2240)), "640x1120")  # upscaled x2
+        for args in (("9:16", "0.7", (640, 1152)), ("9:16", "0.7", None), ("16:9", "0.57", (1024, 576)), ("custom", "0.7", (640, 1120)), ("9:16", "0.5", (640, 1120))):
+            self.assertEqual(old(*args), "", args)
 
 
 class SeamPlanTests(unittest.TestCase):

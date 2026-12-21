@@ -28,6 +28,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
+from studio.compilers.media_grid import legacy_video_size
+
 FPS = 24
 CTX_CHOICES = (5, 22, 39, 56)
 SEQ_SUBDIR = "seq_projects"  # under outputs/, outside videos/ so the gallery only shows final joins
@@ -1386,6 +1388,11 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
     base_fp = {k: v for k, v in base.model_dump().items() if k not in ("prompt", "out_name", "seed", "batch_count",
                                                                         "batch_seed_mode", "shots", "ref_items",
                                                                         "first_frame", "last_frame", "refmods")}
+    # A project begun before the size table matched ComfyUI goes on at its own size (set after base_fp: old takes stay valid)
+    old_size = legacy_video_size(base.aspect, base.mp, project_size(manifest, ffprobe))
+    if old_size:
+        log(f"[多段] 这个工程沿用原来的尺寸 {old_size}，和已经出的片保持一致")
+        base = base.model_copy(update={"aspect": "custom", "size": old_size})
 
     if isinstance(seq.get("redo"), dict):
         return _run_redo(req, base, seq, segs, manifest, man_p, cfg, doc, deps, prog)

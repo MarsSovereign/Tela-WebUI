@@ -281,8 +281,8 @@ test('Deliverable 2: 0.1 MP draft preset across store-schema and index.html', ()
   const { ctx } = createFrontendEnv();
   const keys = Object.keys(ctx.VIDEO_SIZES);
   assert.equal(keys[0], '0.1');
-  assert.equal(ctx.getVideoSize('21:9', '0.1'), '512x224');
-  assert.equal(ctx.getVideoSize('16:9', '0.1'), '448x256');
+  assert.equal(ctx.getVideoSize('21:9', '0.1'), '480x224');
+  assert.equal(ctx.getVideoSize('16:9', '0.1'), '416x256');
   const html = read('studio/static/index.html');
   for (const id of ['bSwapMp', 'pSwapMp', 'bVidMp', 'pVidMp']) {
     const m = html.match(new RegExp(`<select[^>]*id="${id}"[^>]*>([\\s\\S]*?)<\\/select>`));

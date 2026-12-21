@@ -24,6 +24,9 @@ function snapshotRecipeFields() {
     if (el) out[id] = el.type === 'checkbox' ? el.checked : el.value;
   }
   out.__extraLoras = JSON.stringify(state.video.extraLoras || []);
+  const v = state.video;  // the latent second pass lives in state, not only in its boxes
+  out.__latent = JSON.stringify({ latentUpscaler: v.latentUpscaler || 'off', mode: v.latentUpscalerMode || 'split', ratio: v.latentUpscalerRatio ?? 0.5,
+    s2: v.latentUpscalerS2 || 0, denoise: v.latentUpscalerDenoise ?? 0.45, steps: v.latentUpscalerSteps || 0, sampler: v.latentUpscalerSampler || '' });
   return out;
 }
 
@@ -56,6 +59,15 @@ function restoreRecipeFields(fields) {
     try { state.video.extraLoras = JSON.parse(fields.__extraLoras); } catch { state.video.extraLoras = []; }
   }
   renderExtraLoras('video');
+  if (fields.__latent) {  // recipes saved before this was stored leave the current second-pass setting alone
+    let lat = {};
+    try { lat = JSON.parse(fields.__latent); } catch { /* keep the current setting */ }
+    const box = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+    for (const [k, v] of Object.entries(lat)) globalThis.syncLatentUpscale?.('video', k, v);
+    if ('mode' in lat) box('pvLuMode', lat.mode);
+    if ('s2' in lat) box('pvLuS2', lat.s2 > 0 ? lat.s2 : '');
+    if ('denoise' in lat) box('pvLuDenoise', lat.denoise);
+  }
   document.getElementById('pvNegWrap')?.classList.toggle('hidden', Number(fields.pvCfg || 1) <= 1);
   document.getElementById('pvWinManualRow')?.classList.toggle('hidden', fields.pvWinMode !== 'manual');
 }

@@ -195,7 +195,7 @@ export function secToFrames(sec) {
 }
 
 export function getVideoSize(asp, mp) {
-  return (VIDEO_SIZES[mp] && VIDEO_SIZES[mp][asp]) || '1312x736';
+  return (VIDEO_SIZES[mp] && VIDEO_SIZES[mp][asp]) || '1344x768';
 }
 
 export function getImageSize(asp, mp) {
@@ -219,8 +219,8 @@ export function getActiveCanvasSize(kind) {
   const st = state[kind] || {};
   const maxSide = kind === 'image' ? 6144 : 2560;
   if (st.aspect === 'custom') {
-    const defW = kind === 'video' ? 1280 : (kind === 'image' ? 1536 : 736);
-    const defH = kind === 'video' ? 736 : (kind === 'image' ? 2720 : 1312);
+    const defW = kind === 'video' ? 1280 : (kind === 'image' ? 1536 : 768);
+    const defH = kind === 'video' ? 736 : (kind === 'image' ? 2720 : 1344);
     return `${align32Js(st.customW ?? defW, 256, maxSide)}x${align32Js(st.customH ?? defH, 256, maxSide)}`;
   }
   if (kind === 'image') return getImageSize(st.aspect || '9:16', st.mp || '4mp');
@@ -233,8 +233,8 @@ export function _refreshCustomSizeUi(kind) {
   const st = state[kind] || {};
   const isCustom = st.aspect === 'custom';
   const maxSide = kind === 'image' ? 6144 : 2560;
-  const wVal = align32Js(st.customW ?? (kind === 'video' ? 1280 : (kind === 'image' ? 1536 : 736)), 256, maxSide);
-  const hVal = align32Js(st.customH ?? (kind === 'video' ? 736 : (kind === 'image' ? 2720 : 1312)), 256, maxSide);
+  const wVal = align32Js(st.customW ?? (kind === 'video' ? 1280 : (kind === 'image' ? 1536 : 768)), 256, maxSide);
+  const hVal = align32Js(st.customH ?? (kind === 'video' ? 736 : (kind === 'image' ? 2720 : 1344)), 256, maxSide);
   const mpTxt = ((wVal * hVal) / 1000000).toFixed(2);
   const map = {
     swap: { rows: ['bSwapCustomSizeRow', 'pSwapCustomSizeRow'], w: ['bSwapCustomW', 'pSwapCustomW'], h: ['bSwapCustomH', 'pSwapCustomH'], lbls: ['bSwapCustomSizeLbl', 'pSwapCustomSizeLbl'] },
@@ -258,8 +258,8 @@ export function syncCustomSize(kind, axis, rawVal, opts = {}) {
     if (axis === 'w') st.customW = aligned;
     else st.customH = aligned;
   }
-  const curW = st.customW ?? (kind === 'video' ? 1280 : (kind === 'image' ? 1536 : 736));
-  const curH = st.customH ?? (kind === 'video' ? 736 : (kind === 'image' ? 2720 : 1312));
+  const curW = st.customW ?? (kind === 'video' ? 1280 : (kind === 'image' ? 1536 : 768));
+  const curH = st.customH ?? (kind === 'video' ? 736 : (kind === 'image' ? 2720 : 1344));
   if (opts.align) {
     st.customW = align32Js(curW, 256, maxSide);
     st.customH = align32Js(curH, 256, maxSide);
@@ -282,8 +282,8 @@ export function flipCustomSize(kind) {
   const st = state[kind];
   if (!st) return;
   const maxSide = kind === 'image' ? 6144 : 2560;
-  const w = align32Js(st.customW ?? (kind === 'video' ? 1280 : (kind === 'image' ? 1536 : 736)), 256, maxSide);
-  const h = align32Js(st.customH ?? (kind === 'video' ? 736 : (kind === 'image' ? 2720 : 1312)), 256, maxSide);
+  const w = align32Js(st.customW ?? (kind === 'video' ? 1280 : (kind === 'image' ? 1536 : 768)), 256, maxSide);
+  const h = align32Js(st.customH ?? (kind === 'video' ? 736 : (kind === 'image' ? 2720 : 1344)), 256, maxSide);
   st.customW = h;
   st.customH = w;
   const wIds = kind === 'swap' ? ['bSwapCustomW', 'pSwapCustomW'] : (kind === 'video' ? ['bVidCustomW', 'pVidCustomW'] : ['bImgCustomW', 'pImgCustomW']);

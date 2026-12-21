@@ -1452,13 +1452,13 @@ class ReleaseV047UpscalerAndAuditFixesTests(unittest.TestCase):
                 studio_app.VideoGenReq(prompt="cinematic pan", aspect="21:9", mp="0.98"),
                 cfg, doc, is_preview=True,
             )
-            self.assertEqual(vid_plan["cmd"][vid_plan["cmd"].index("--size") + 1], "1504x640")
+            self.assertEqual(vid_plan["cmd"][vid_plan["cmd"].index("--size") + 1], "1536x672")
 
             swap_plan = studio_app.compile_swap_plan(
                 studio_app.SwapGenReq(role_image="role.png", guide_video="src.mp4", aspect="21:9", mp="0.98"),
                 cfg, doc, is_preview=True,
             )
-            self.assertEqual(swap_plan["cmd"][swap_plan["cmd"].index("--size") + 1], "1504x640")
+            self.assertEqual(swap_plan["cmd"][swap_plan["cmd"].index("--size") + 1], "1536x672")
 
             img_plan = studio_app.compile_image_plan(
                 studio_app.ImageGenReq(prompt="wide shot", aspect="21:9", megapixels="4mp"),

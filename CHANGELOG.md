@@ -7,7 +7,7 @@ The history of upstream Tela Studio up to v0.5.1, which this fork is built on, i
 
 ---
 
-## Unreleased
+## 2026.12.21
 
 ### Highlight: storyboard tree
 ![Storyboard tree](./docs/screenshots/storyboard-tree-en.png)
@@ -37,10 +37,12 @@ The idea comes from [ComfyUI-MiniMaxH3-PrefixStream](https://github.com/knoic/Co
 - **Plato Keys are back in the UI** (Pro mode: video, character swap, image): use a small Qwen3-VL 2B / 4B / 8B text encoder with its key instead of the 32B one, to save VRAM and disk space. Keys go in the model folder's `plato_keys`, encoders in `text_encoders`; tela's ready-made keys are at [sfumato-ai/tela-showcase](https://huggingface.co/datasets/sfumato-ai/tela-showcase/tree/main/plato-keys/keys). Picking a small encoder picks its key, going back to 32B clears it, and a pair that doesn't fit is flagged before you run.
 
 ### Changed
+- **Video sizes match ComfyUI**: every quality step and aspect now uses the same formula as ComfyUI's Resolution Selector (1 MP = 1024x1024, multiples of 32), so recipes carry over as they are. For example 16:9 at 0.7 MP goes from 1120x640 to 1152x640, 0.98 MP from 1312x736 to 1344x768, 2.0 MP from 1888x1056 to 1920x1088. A step has slightly more pixels than before (about 3-7% at 16:9), so it needs a little more VRAM and time. 多段 projects that already have clips keep their old size, so seams are not stretched.
 - **多段: seam interpolation is off by default**, also in existing projects. Continued seams already move on smoothly; redrawing 4 frames with RIFE blurred them and could look like a brief hitch. The switch is still there for a seam where the motion clearly jumps.
 - **多段: switching takes brings the following segments along**: when a later segment already has a take made from the one you switch to, that take is picked too instead of being rendered again. If a card has changes that were not run yet, it asks first.
 
 ### Fixed
+- Saved recipes now include the latent second pass (upscaler, mode, small-image ratio, hires steps, refine strength and steps, second sampler). It was not stored before, so loading a recipe kept whatever was set. Save older recipes once more to add it.
 - **多段 out point kept one frame too few**: "Out = here" cut off the frame you were looking at. That frame is now the last one of the film.
 - **多段 export always uses the main versions**: when a card's settings matched another version, the export could silently switch the main line to that one.
 - The app showed version 2026.12.18 after updating to 2026.12.20, so it kept offering the same update.

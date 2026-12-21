@@ -17,8 +17,22 @@ import uuid
 from studio.core.context import app_attr
 from studio.core.hardware_doctor import find_tool, resolve_effective_vram_budget_gb
 
-# Official 32-multiple video resolution ladder (0.1 ~ 2.0 MP, including draft 0.1 MP, Viggle Remake 480p & 0.57 MP)
+# Video sizes per quality step and aspect: the same numbers as ComfyUI's Resolution Selector at multiple 32
+# (1 MP = 1024x1024 pixels, each side rounded to the nearest 32), so recipes carry over 1:1.
 VIDEO_SIZE_MAP: dict[str, dict[str, str]] = {
+    "0.1": {"16:9": "416x256", "21:9": "480x224", "9:16": "256x416", "4:3": "384x288", "3:4": "288x384", "1:1": "320x320"},
+    "0.38": {"16:9": "832x480", "21:9": "960x416", "9:16": "480x832", "4:3": "736x544", "3:4": "544x736", "1:1": "640x640"},
+    "0.4": {"16:9": "864x480", "21:9": "992x416", "9:16": "480x864", "4:3": "736x576", "3:4": "576x736", "1:1": "640x640"},
+    "0.5": {"16:9": "960x544", "21:9": "1120x480", "9:16": "544x960", "4:3": "832x640", "3:4": "640x832", "1:1": "736x736"},
+    "0.57": {"16:9": "1024x576", "21:9": "1184x512", "9:16": "576x1024", "4:3": "896x672", "3:4": "672x896", "1:1": "768x768"},
+    "0.7": {"16:9": "1152x640", "21:9": "1312x576", "9:16": "640x1152", "4:3": "992x736", "3:4": "736x992", "1:1": "864x864"},
+    "0.98": {"16:9": "1344x768", "21:9": "1536x672", "9:16": "768x1344", "4:3": "1184x864", "3:4": "864x1184", "1:1": "1024x1024"},
+    "1.5": {"16:9": "1664x928", "21:9": "1920x832", "9:16": "928x1664", "4:3": "1440x1088", "3:4": "1088x1440", "1:1": "1248x1248"},
+    "2.0": {"16:9": "1920x1088", "21:9": "2208x960", "9:16": "1088x1920", "4:3": "1664x1248", "3:4": "1248x1664", "1:1": "1440x1440"},
+}
+
+# The sizes used up to 2026.12.20 (1 MP = 1,000,000 pixels). Only for 多段 projects started with them: see legacy_video_size.
+_OLD_VIDEO_SIZE_MAP: dict[str, dict[str, str]] = {
     "0.1": {"16:9": "448x256", "21:9": "512x224", "9:16": "256x448", "4:3": "384x288", "3:4": "288x384", "1:1": "320x320"},
     "0.38": {"16:9": "832x480", "21:9": "928x416", "9:16": "480x832", "4:3": "704x544", "3:4": "544x704", "1:1": "608x608"},
     "0.4": {"16:9": "832x480", "21:9": "960x416", "9:16": "480x832", "4:3": "736x544", "3:4": "544x736", "1:1": "640x640"},
@@ -29,6 +43,20 @@ VIDEO_SIZE_MAP: dict[str, dict[str, str]] = {
     "1.5": {"16:9": "1632x928", "21:9": "1856x800", "9:16": "928x1632", "4:3": "1408x1056", "3:4": "1056x1408", "1:1": "1216x1216"},
     "2.0": {"16:9": "1888x1056", "21:9": "2144x928", "9:16": "1056x1888", "4:3": "1632x1216", "3:4": "1216x1632", "1:1": "1408x1408"},
 }
+
+
+def legacy_video_size(aspect: str, mp: str, rendered: tuple[int, int] | None) -> str:
+    """The old size of this preset when a project's clips were rendered at it (or at a whole multiple of its shape), else "".
+    New segments then keep that size, because a clip can only be continued cleanly at its own shape."""
+    key, asp = (mp or "").strip().lower().replace("mp", ""), (aspect or "").strip()
+    old, new = _OLD_VIDEO_SIZE_MAP.get(key, {}).get(asp, ""), VIDEO_SIZE_MAP.get(key, {}).get(asp, "")
+    if not rendered or not old or old == new:
+        return ""
+    w, h = (int(v) for v in old.split("x"))
+    nw, nh = (int(v) for v in new.split("x"))
+    rw, rh = rendered
+    return old if rw * h == rh * w and rw * nh != rh * nw else ""
+
 
 # Corrected standard still-image resolution grid (true 9:16, 3:4, 4:3, 16:9, 21:9, 1:1 up to 16MP)
 IMAGE_SIZE_MAP: dict[tuple[str, str], str] = {

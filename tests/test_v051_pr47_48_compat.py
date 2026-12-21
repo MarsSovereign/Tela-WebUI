@@ -391,9 +391,9 @@ class PR51DraftResolutionTests(unittest.TestCase):
         keys = list(media_grid.VIDEO_SIZE_MAP.keys())
         self.assertEqual(keys[0], "0.1")
         expected = {
-            "16:9": "448x256",
-            "21:9": "512x224",
-            "9:16": "256x448",
+            "16:9": "416x256",
+            "21:9": "480x224",
+            "9:16": "256x416",
             "4:3": "384x288",
             "3:4": "288x384",
             "1:1": "320x320",

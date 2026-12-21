@@ -6474,5 +6474,7 @@
   "所有段都在同一个场景时再开": "Turn it on when all segments share one scene",
   "中间换了场景或人物就别开": "leave it off when the scene or the people change",
   "开关后续写段要重跑": "Continued segments are rendered again after switching it",
-  "把第 1 段的一帧画面当参考图，加给每个续写段（排在这一段自己的参考图后面），防止越往后越走样。所有段都在同一个场景时再开；中间换了场景或人物就别开。开关后续写段要重跑": "Gives every continued segment one frame of segment 1 as a reference picture (after its own references), so later segments drift less. Use it when all segments share one scene; leave it off when the scene or the people change. Continued segments are rendered again after switching it"
+  "把第 1 段的一帧画面当参考图，加给每个续写段（排在这一段自己的参考图后面），防止越往后越走样。所有段都在同一个场景时再开；中间换了场景或人物就别开。开关后续写段要重跑": "Gives every continued segment one frame of segment 1 as a reference picture (after its own references), so later segments drift less. Use it when all segments share one scene; leave it off when the scene or the people change. Continued segments are rendered again after switching it",
+  "这个工程沿用原来的尺寸": "this project keeps its original size",
+  "和已经出的片保持一致": "to match the clips already rendered"
 }
