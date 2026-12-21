@@ -190,11 +190,10 @@ body.vid-seq.seq-tree-on #proView .stage-card:has(#st-video:not(.hidden)) :is(#s
 .stage-view-seg .seg-item { padding: 4px 16px; }
 .seq-tree { flex-direction: column; gap: 8px; min-height: 0; }
 #proView .stage-card:has(.seq-tree.big) { z-index: 998; }
-body.vid-seq.seq-tree-on #proView .stage-card:has(#st-video:not(.hidden)) .seq-tree.big { position: fixed; inset: 0; z-index: 900; background: var(--surface); padding: 12px; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 340px; }
-.seq-tree.big .sqt-bar { grid-column: 1 / -1; padding-right: 40px; }
+body.vid-seq.seq-tree-on #proView .stage-card:has(#st-video:not(.hidden)) .seq-tree.big { position: fixed; inset: 0; z-index: 900; background: var(--surface); padding: 12px; display: grid; grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr) 340px; }
+.seq-tree.big .sqt-bar { grid-column: 1 / -1; }
 .sqt-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .sqt-routes { max-width: 150px; }
-.sqt-z { min-width: 38px; text-align: center; }
 .sqt-view { position: relative; overflow: hidden; height: clamp(280px, 50vh, 620px); border: 1px solid var(--line); border-radius: 10px; background: var(--soft); cursor: grab; touch-action: none; user-select: none; }
 .seq-tree.big .sqt-view { height: auto; min-height: 0; }
 .sqt-view.drag { cursor: grabbing; }
@@ -229,7 +228,10 @@ body.vid-seq.seq-tree-on #proView .stage-card:has(#st-video:not(.hidden)) .seq-t
 .seq-tree.big .sqt-info { overflow: auto; }
 .sqt-prompt { font-size: 12px; color: var(--ink-2); white-space: pre-wrap; max-height: 5.2em; overflow: auto; }
 .sqt-l1 > .sq-sub:not(.mono) { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.sqt-find { width: 130px; }
+.sqt-zoom { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; white-space: nowrap; }
+.sqt-z { min-width: 38px; text-align: center; }
+#seqTree .sqt-routes, #seqTree .sqt-find { height: 30px; box-sizing: border-box; padding: 2px 8px; font-size: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); }
+#seqTree .sqt-find { width: 170px; margin-left: auto; }
 .sqt-card.dim { opacity: .22; }
 .sqt-heart { color: #e11d48; font-style: normal; }
 .sqt-l2 > b, .sqt-l2 > strong { color: var(--ink); }

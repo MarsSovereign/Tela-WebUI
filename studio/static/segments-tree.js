@@ -83,8 +83,9 @@
         root = host; last = {}; view.tag = view.at = '';
         const b = (act, label, tip) => `<button type="button" class="btn btn-sm" data-act="${act}" title="${tip}">${label}</button>`;
         host.innerHTML = `<div class="sqt-bar"><b>故事板树谱</b><select class="sq-mini sqt-routes" title="正在编辑的路线（蓝线）"></select>${b('rename', '改名', '给这条路线改名')}${b('delroute', '删除路线', '删掉这条路线；和别的路线共用的段不受影响')}
-          <span class="sq-grow"></span><input class="sq-mini sqt-find" type="search" placeholder="搜提示词、段名" title="不匹配的卡片会变淡" />${b('hearts', '♡ 只看收藏', '只突出收藏过的版本')}${b('cards', '▦ 所有版本', '把每一段的所有版本平铺出来挑；再点一次回到树')}
-          ${b('here', '看这条路线', '把正在编辑的路线放到画面里')}${b('fit', '看全部', '缩放到能看见所有卡片')}${b('out', '−', '缩小')}<span class="sq-sub mono sqt-z" data-i18n-skip></span>${b('in', '+', '放大')}${b('big', '铺满窗口', '故事板树谱铺满整个窗口（Esc 退出）')}</div>
+          <span class="sq-grow"></span><input class="sq-mini sqt-find" type="search" placeholder="搜提示词、段名" title="不匹配的卡片会变淡" /></div>
+          <div class="sqt-bar">${b('hearts', '♡ 只看收藏', '只突出收藏过的版本')}${b('cards', '▦ 所有版本', '把每一段的所有版本平铺出来挑；再点一次回到树')}
+          ${b('here', '看这条路线', '把正在编辑的路线放到画面里')}${b('fit', '看全部', '缩放到能看见所有卡片')}<span class="sqt-zoom">${b('out', '−', '缩小')}<span class="sq-sub mono sqt-z" data-i18n-skip></span>${b('in', '+', '放大')}${b('big', '铺满窗口', '故事板树谱铺满整个窗口（Esc 退出）')}</span></div>
           <div class="sqt-view"><div class="sqt-world"><svg class="sqt-lines"></svg><div class="sqt-cards"></div></div></div>
           <div class="sqt-grid hidden"></div>
           <div class="sqt-info"></div>`;
