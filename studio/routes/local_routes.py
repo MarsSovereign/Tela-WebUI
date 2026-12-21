@@ -132,7 +132,9 @@ def api_seq_status(project_id: str = "") -> dict[str, Any]:
         progress["hud"] = tasks.progress_text if tasks.running else ""
         if not tasks.running:  # process died mid-run (restart / crash): the file never got its finish()
             progress.update(running=False, stage="error", error=progress.get("error") or "interrupted")
-    return {"ok": True, "segments": out, "progress": progress, "now": time.time()}
+    pv = _segs.read_film_preview(man.parent / "work")  # 串播 → 精确预览
+    preview = {"url": outputs_url(pv["path"], out_dir), **{k: pv.get(k) for k in ("sig", "color", "bridge", "keep_tail")}} if pv else None
+    return {"ok": True, "segments": out, "progress": progress, "preview": preview, "now": time.time()}
 
 
 class SeqTakeSelectReq(BaseModel):  # 多段 — pick which version of a segment is on the main line

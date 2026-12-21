@@ -374,6 +374,77 @@ class OutputTests(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in out_root.iterdir()), ["ep01.mp4", "ep02_第1段.mp4", "ep02_第2段.mp4"])
 
 
+class FilmPreviewTests(unittest.TestCase):
+    """串播 → 精确预览: joined like an export, kept in the project, reused by the export while nothing changed."""
+
+    def setUp(self) -> None:
+        self.joins = 0
+
+    def _run(self, tmp: Path, preview: bool, rng=None, **seq) -> dict:
+        out = tmp / "outputs"
+        proj = out / segments.SEQ_SUBDIR / "p1"
+        proj.mkdir(parents=True, exist_ok=True)
+        (out / "videos").mkdir(exist_ok=True)
+        man = proj / "manifest.json"
+        if not man.is_file():
+            data = {}
+            for sid in ("a", "b", "c"):
+                raw, body = proj / f"{sid}.mp4", proj / f"{sid}_body.mp4"
+                raw.write_bytes(b"raw" + sid.encode())
+                body.write_bytes(b"body" + sid.encode())
+                take = {"key": f"k{sid}", "fp": f"old{sid}", "raw": str(raw), "body": str(body), "frames": 34, "no": 1,
+                        "body_key": "0:34:"}
+                data[sid] = {"takes": [take], "active": take["key"], "raw": str(raw), "body": str(body)}
+            man.write_text(json.dumps(data), encoding="utf-8")
+        req = studio_app.VideoGenReq(video_submode="seq", seq={
+            "project_id": "p1", "project_name": "film", "export_film": True, "export_preview": preview, "export_range": rng,
+            "segments": [{"id": s, "run": False, "seconds": 34 / 24} for s in ("a", "b", "c")], **seq})
+        deps = {"output_dir": out, "log": lambda m: None, "worker": None, "ffmpeg": "ffmpeg", "ffprobe": "ffprobe",
+                "seconds_to_frames": lambda s: 34, "resolve_out_path": lambda root, _n, default, _e: root / default,
+                "write_meta": lambda *a: None, "record_last_run": lambda *a, **k: None, "outputs_url": lambda p: "/x/" + p.name}
+
+        def concat(_f, _p, clips, dst):
+            self.joins += 1
+            dst.write_bytes(b"+".join(c.read_bytes() for c in clips))
+            return dst
+
+        with patch.object(segments, "concat_clips", concat), \
+                patch.object(segments, "probe", return_value={"frames": 34, "width": 512, "height": 512, "has_audio": True}):
+            return segments.run_sequence(req, {}, {}, deps)
+
+    def test_preview_stays_in_the_project_and_the_export_reuses_it(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            res = self._run(tmp_p, True)
+            work = tmp_p / "outputs" / segments.SEQ_SUBDIR / "p1" / "work"
+            self.assertEqual(res["kind"], "seq_preview")
+            self.assertEqual(list((tmp_p / "outputs" / "videos").iterdir()), [])
+            self.assertEqual(segments.read_film_preview(work)["sig"],
+                             [["a", "ka", 0, 34, False], ["b", "kb", 0, 34, False], ["c", "kc", 0, 34, False]])
+            final = self._run(tmp_p, False)
+            self.assertEqual(self.joins, 1)  # copied, not joined again
+            self.assertEqual(Path(final["path"]).read_bytes(), b"bodya+bodyb+bodyc")
+
+    def test_other_range_or_seam_setting_is_joined_again_and_only_one_preview_is_kept(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            self._run(tmp_p, True)
+            res = self._run(tmp_p, True, rng=[2, 3])
+            self.assertEqual(Path(res["path"]).read_bytes(), b"bodyb+bodyc")
+            work = tmp_p / "outputs" / segments.SEQ_SUBDIR / "p1" / "work"
+            self.assertEqual([p.name for p in work.glob("*.mp4")], [Path(res["path"]).name])
+            self._run(tmp_p, False, rng=[2, 3], seam_color=False)
+            self.assertEqual(self.joins, 3)
+
+    def test_preview_with_a_skipped_step_is_never_reused_by_the_export(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / "joined.mp4").write_bytes(b"x")
+            segments.save_film_preview(work, work / "joined.mp4", {"key": "", "sig": []})
+            self.assertIsNotNone(segments.read_film_preview(work))
+            self.assertIsNone(segments.find_film_preview(work, ""))
+
+
 class AppHookTests(unittest.TestCase):
     def test_video_request_accepts_a_sequence_and_status_route_exists(self) -> None:
         req = studio_app.VideoGenReq(video_submode="seq", seq={"project_id": "x", "segments": [{"id": "s1"}]})

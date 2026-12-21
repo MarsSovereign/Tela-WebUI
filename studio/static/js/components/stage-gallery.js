@@ -198,6 +198,7 @@ export async function syncGalleryForCompletedTask(snap) {
   if (document.getElementById('taskDrawerModal')?.classList.contains('open')) {
     invokeAction('loadHistoryList');
   }
+  if (comp?.result?.kind === 'seq_preview') return;  // Local: 多段 精确预览 plays in its own player, not on the stage
   if (comp && comp.status === 'done' && ['swap', 'video', 'image', 'upscale'].includes(comp.kind)) {
     const resObj = comp.result || {
       kind: comp.kind,

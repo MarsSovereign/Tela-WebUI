@@ -931,6 +931,7 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
     order = seq_order(segs)
     done: dict[int, tuple[Path, str, str, int]] = {}  # index -> (raw, version key, segment id, version number)
     body_of: dict[int, Path] = {}
+    cut_of: dict[int, tuple[str, str, int, int]] = {}  # index -> (segment id, version key, first frame, end frame)
     for idx in order:
         seg = segs[idx]
         no = idx + 1
@@ -995,7 +996,7 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
         takes = [t for t in takes if Path(str(t.get("raw") or "")).is_file()]
         active_t = next((t for t in takes if t["key"] == active_key), takes[-1] if takes else None)
         reroll = bool(seg.get("reroll"))
-        if active_t and active_t.get("fp") != fp and not reroll:
+        if active_t and active_t.get("fp") != fp and not reroll and not seq.get("export_film"):
             # params changed back to an earlier version's: reuse that version instead of rendering it again
             same = [t for t in takes if t.get("fp") == fp]
             if same:
@@ -1161,6 +1162,7 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
                          "frames": cached["frames"], "body_key": body_key, "takes": takes, "active": cached["key"]}
         man_p.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
         body_of[idx] = body_p
+        cut_of[idx] = (sid, cached["key"], start_f, end_f)
         # the segments continuing from this one name this exact version in their fingerprint, so switching versions
         # re-renders what continues from it
         # an out point: the next segment continues from the frames just before it (the raw clip stays whole)
@@ -1192,26 +1194,29 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
     if not seq.get("export_film"):
         # a normal run hands back only the segments that ran; the whole film is joined by 工程 ▾ → 导出整片
         return _emit_segments(req, base, segs, results, name, out_root, deps, ffprobe, log, pid)
-    part = f"_第{film[0] + 1}-{film[-1] + 1}段" if isinstance(rng, (list, tuple)) and len(rng) == 2 else f"_{len(bodies)}段"
-    final = deps["resolve_out_path"](out_root, str(base.out_name or ""), f"{name}{part}.mp4", ".mp4")
+    want_color, want_bridge = bool(seq.get("seam_color", True)), bool(seq.get("seam_bridge", True))
     work_dir = proj_dir / "work"
     work_dir.mkdir(parents=True, exist_ok=True)
-    joined = work_dir / "joined.mp4"
-    concat_clips(ffmpeg, ffprobe, bodies, joined)
-    lengths = [probe(ffprobe, b)["frames"] for b in bodies]
-    cur = joined
-    prog.stage("join")
-    if seq.get("seam_color", True) and any(body_conts[1:]):
-        prog.stage("level")
-        lev = work_dir / "joined_level.mp4"
-        if level_chains(ffmpeg, ffprobe, cur, lev, lengths, body_conts, log=log):
-            cur = lev
-    seams = [sum(lengths[:i]) for i in range(1, len(lengths)) if body_conts[i]]
-    if seq.get("seam_bridge", True) and seams:
-        prog.stage("bridge")
-        br = work_dir / "joined_bridge.mp4"
-        if bridge_seams(ffmpeg, cur, br, seams, log=log, model_roots=deps.get("model_roots")):
-            cur = br
+    # what the joined film is made of; the player compares it with the cards to tell whether a preview is current
+    sig = [[*cut_of[i], bool(body_conts[k])] for k, i in enumerate(film)]
+    key = fingerprint([sig, [_file_stamp(str(b)) for b in bodies], want_color, want_bridge])
+    cur = find_film_preview(work_dir, key)
+    if cur is not None:
+        log("[多段] 这个范围刚做过精确预览，内容没变，直接用它")
+    else:
+        cur, complete = _join_film(ffmpeg, ffprobe, bodies, body_conts, work_dir, want_color, want_bridge, prog, log,
+                                   deps.get("model_roots"))
+        if seq.get("export_preview"):
+            cur = save_film_preview(work_dir, cur, {"key": key if complete else "", "sig": sig, "color": want_color,
+                                                    "bridge": want_bridge, "keep_tail": keep_tail})
+    if seq.get("export_preview"):  # 串播 → 精确预览: stays inside the project, never in videos/
+        info = probe(ffprobe, cur)
+        log(f"[多段] ✅ 精确预览好了：{len(bodies)} 段（{info['frames']} 帧 · {info['frames'] / FPS:.2f} 秒），没有存进作品库")
+        return {"kind": "seq_preview", "path": str(cur), "url": deps["outputs_url"](cur), "name": "精确预览", "rel": "",
+                "size": f"{info['width']}x{info['height']}", "seconds": round(info["frames"] / FPS, 2),
+                "seq": {"project_id": pid}}
+    part = f"_第{film[0] + 1}-{film[-1] + 1}段" if isinstance(rng, (list, tuple)) and len(rng) == 2 else f"_{len(bodies)}段"
+    final = deps["resolve_out_path"](out_root, str(base.out_name or ""), f"{name}{part}.mp4", ".mp4")
     shutil.copyfile(cur, final)
     info = probe(ffprobe, final)
     log(f"[多段] ✅ 拼接完成：{len(bodies)} 段 → {final.name}（{info['frames']} 帧 · {info['frames'] / FPS:.2f} 秒）")
@@ -1241,6 +1246,64 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
         "seconds": round(info["frames"] / FPS, 2),
         "seq": {"project_id": pid, "segments": results},
     }
+
+
+def _join_film(ffmpeg: str, ffprobe: str, bodies: list[Path], conts: list[bool], work_dir: Path, color: bool, bridge: bool,
+               prog: _Progress, log: Callable[[str], None], model_roots: list[Any] | None) -> tuple[Path, bool]:
+    """Join the bodies, then level and bridge the continued seams. Returns (file, whether every wanted step was done)."""
+    joined = work_dir / "joined.mp4"
+    prog.stage("join")
+    concat_clips(ffmpeg, ffprobe, bodies, joined)
+    lengths = [probe(ffprobe, b)["frames"] for b in bodies]
+    cur, complete = joined, True
+    if color and any(conts[1:]):
+        prog.stage("level")
+        lev = work_dir / "joined_level.mp4"
+        if level_chains(ffmpeg, ffprobe, cur, lev, lengths, conts, log=log):
+            cur = lev
+        else:
+            complete = False
+    seams = [sum(lengths[:i]) for i in range(1, len(lengths)) if conts[i]]
+    if bridge and seams:
+        prog.stage("bridge")
+        br = work_dir / "joined_bridge.mp4"
+        if bridge_seams(ffmpeg, cur, br, seams, log=log, model_roots=model_roots):
+            cur = br
+        else:
+            complete = False
+    return cur, complete
+
+
+# ---- 精确预览 (串播): the joined film kept in <project>/work, one per project, reused by the export when nothing changed
+PREVIEW_JSON = "film_preview.json"
+
+
+def read_film_preview(work_dir: Path) -> dict[str, Any] | None:
+    try:
+        d = json.loads((work_dir / PREVIEW_JSON).read_text(encoding="utf-8"))
+        p = work_dir / Path(str(d["file"])).name
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return {**d, "path": p} if p.is_file() else None
+
+
+def find_film_preview(work_dir: Path, key: str) -> Path | None:
+    d = read_film_preview(work_dir)
+    return d["path"] if d and key and d.get("key") == key else None
+
+
+def save_film_preview(work_dir: Path, src: Path, info: dict[str, Any]) -> Path:
+    """Keep ``src`` as the project's only preview; the older one and the join's temp files are removed."""
+    dst = work_dir / f"film_preview_{time.time_ns() // 1_000_000}.mp4"  # new name each time: the browser may hold the old one
+    src.replace(dst)
+    (work_dir / PREVIEW_JSON).write_text(json.dumps({**info, "file": dst.name}, ensure_ascii=False), encoding="utf-8")
+    for p in [*work_dir.glob("film_preview_*.mp4"), *work_dir.glob("joined*.mp4")]:
+        if p != dst:
+            try:
+                p.unlink()
+            except OSError:  # still being played: goes next time
+                pass
+    return dst
 
 
 def _emit_segments(req: Any, base: Any, segs: list[dict[str, Any]], results: list[dict[str, Any]], name: str,

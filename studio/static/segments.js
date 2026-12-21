@@ -223,6 +223,7 @@
         <label class="sq-chk" title="连着承接的几段，颜色整体对齐这一串的第一段（防止越往后越亮、越艳），接缝处剩下的差距在前后各 1 秒内抹平。硬切的段不动。"><input type="checkbox" ${P.seamColor !== false ? 'checked' : ''} onchange="SeqUI.set('seamColor', this.checked)" /> 接缝调色</label>
         <label class="sq-chk" title="用 RIFE 重画每个承接接缝前后各 2 帧，动作的一下突变变成平滑过渡（借用 ComfyUI 的 Python 和 RIFE 模型，几秒钟）。硬切的段不动。"><input type="checkbox" ${P.seamBridge !== false ? 'checked' : ''} onchange="SeqUI.set('seamBridge', this.checked)" /> 接缝补帧</label>
         <label class="sq-chk" title="勾选：承接段多出来的尾巴也保留（成片稍长）；不勾：每段严格按设定秒数裁剪"><input type="checkbox" ${P.keepTail ? 'checked' : ''} onchange="SeqUI.set('keepTail', this.checked)" /> 保留尾帧</label>
+        <button type="button" class="btn btn-sm btn-blue" onclick="SeqUI.playFilm()" title="不导出，直接连着播放各段的主线版本；可以选范围、单独试看接缝">▶ 串播</button>
         <button type="button" class="btn btn-sm" onclick="SeqUI.exportFilm()" title="把每段当前的主线版本拼成整片（接缝调色 + 补帧），不重跑任何段">导出整片</button>
         <button type="button" class="btn btn-sm" onclick="SeqUI.menu(event)">工程 ▾</button>
       </div>
@@ -745,6 +746,279 @@
     };
   }
 
+  // ------------------------------------------------------------------ 串播 (play the film without exporting)
+  let film = null;        // the project's 精确预览 {url, sig, color, bridge, keep_tail}, from /api/seq/status
+  let player = null;      // the open player: {refresh()}
+  /** Frames [start, end) of version t that an export would use now (same rule as body_span in segments.py). */
+  function expSpan(i, t) {
+    const s = P.segs[i], total = Number(t.frames) || 0;
+    if (!t.span0 || !total) return null;
+    const ch = contFwd(i) ? Number(s.cont.ctx) || 22 : 0, ct = contBack(i) ? Number(P.segs[i + 1].cont.ctx) || 22 : 0;
+    const fixS = ch > 0 || (i > 0 && contBack(i - 1)), fixE = ct > 0 || contFwd(i + 1);
+    const want = Math.round((Number(s.seconds) || 5) * FPS), a = ch, b = total - ct;
+    if (P.keepTail || (fixS && fixE) || b - a <= want) return [a, b];
+    return fixE ? [b - want, b] : [a, a + want];
+  }
+  /** One entry per card: what 串播 plays for it (its main version), or why it is skipped. */
+  function playItems() {
+    return P.segs.map((s, i) => {
+      const t = (s.out?.takes || []).find(x => x.key === s.out.active) || null;
+      const url = t?.body_url || '';
+      if (!url) return { i, ok: false, dur: Number(s.seconds) || 5, warn: '还没有成片，会跳过' };
+      const span = t.span || t.span0;
+      const exp = expSpan(i, t);
+      const warn = chainStale(s, i) ? '接的是上一段的旧版本，接缝可能对不上'
+        : (s.lastSig && s.lastSig !== sigOf(s)) ? '参数改过还没重跑，播的是上次的成片'
+          : (exp && t.span0 && (exp[0] !== t.span0[0] || exp[1] !== t.span0[1])) ? '承接或保留尾帧的设置改过，导出时会重新裁剪' : '';
+      return { i, ok: true, id: s.id, key: t.key, n: t.n, span, url: url + (span ? '?v=' + span.join('-') : ''), off: 0,
+        dur: span ? (span[1] - span[0]) / FPS : Number(s.seconds) || 5, warn };
+    });
+  }
+  function openPlayer() {
+    let items = playItems();
+    if (!items.some(x => x.ok)) return toast('还没有任何一段出过片，没法串播');
+    const n = items.length;
+    let lo = 0, hi = n - 1;            // chosen range (card indexes, both kept)
+    let mode = 'quick';                // quick = the segments one after another; exact = the 精确预览 file
+    let k = -1, playing = false, tok = 0, seam = null, loop = false, raf = 0, waiting = 0, waitRun = 0, ended = false;
+    const ov = document.createElement('div');
+    ov.className = 'sq-modal';
+    ov.innerHTML = `<div class="sq-modal-in sq-play">
+      <div class="sq-modal-h"><b>串播</b><span class="sq-sub sq-play-now"></span><span class="sq-grow"></span>
+        <div class="seg sq-types"><button type="button" class="seg-item" data-mode="quick" title="各段直接连着播，不用等；没有接缝调色和补帧，切换处可能有极短的停顿">即时</button><button type="button" class="seg-item" data-mode="exact" title="和导出的成片完全一样（接缝调色 + 补帧）">精确</button></div>
+        <button type="button" class="btn btn-sm" data-act="close" title="关掉播放器（Esc）">✕</button></div>
+      <div class="sq-play-stage"><video playsinline preload="auto"></video><video playsinline preload="auto"></video></div>
+      <div class="sq-play-tl"></div>
+      <div class="sq-row"><button type="button" class="btn btn-sm btn-blue" data-act="play">▶ 播放</button>
+        <span class="sq-sub mono sq-play-time" data-i18n-skip></span>
+        <label class="sq-chk"><input type="checkbox" data-act="loop" /> 循环</label>
+        <label class="sq-chk">音量 <input type="range" data-act="vol" min="0" max="1" step="0.05" value="1" /></label>
+        <button type="button" class="btn btn-sm" data-act="full">全屏</button>
+        <span class="sq-grow"></span><span class="sq-sub sq-play-range"></span><button type="button" class="btn btn-sm" data-act="all">选整片</button></div>
+      <div class="sq-row"><span class="sq-sub sq-play-note"></span><span class="sq-grow"></span>
+        <button type="button" class="btn btn-sm" data-act="exact" title="按导出的流程拼好选中的范围，只放在工程里预览，不进作品库">生成精确预览</button>
+        <button type="button" class="btn btn-sm btn-blue" data-act="export"></button></div></div>`;
+    document.body.appendChild(ov);
+    const $ = q => ov.querySelector(q);
+    const vids = [...ov.querySelectorAll('video')], tl = $('.sq-play-tl');
+    let cur = vids[0];
+    const inRange = i => i >= lo && i <= hi && items[i].ok;
+    const list = () => items.filter(x => inRange(x.i));
+    const total = l => l.reduce((a, x) => a + x.dur, 0);
+    const mmssd = v => `${Math.floor(v / 60)}:${(v % 60).toFixed(1).padStart(4, '0')}`;
+    const joined = i => i > 0 && !!seamDir(i);
+    /** The project's preview is exactly what exporting the chosen range would give now. */
+    function exactOk() {
+      if (!film || !Array.isArray(film.sig)) return false;
+      const l = list();
+      return film.color === (P.seamColor !== false) && film.bridge === (P.seamBridge !== false) && film.keep_tail === !!P.keepTail
+        && !l.some(x => x.warn.startsWith('承接'))
+        && JSON.stringify(film.sig) === JSON.stringify(l.map((x, j) => [x.id, x.key, x.span?.[0], x.span?.[1], j > 0 && l[j - 1].i === x.i - 1 && joined(x.i)]));
+    }
+    /** Where a card is played from: its own clip, or its place in the 精确预览 file. */
+    function srcOf(i) {
+      if (mode !== 'exact') return items[i];
+      let off = 0;
+      for (const x of list()) { if (x.i === i) return { ...x, url: film.url, off }; off += x.dur; }
+      return items[i];
+    }
+    const bounds = () => seam ? [seam.a, seam.b] : [lo, hi];
+    const nextOf = i => { const [, b] = bounds(); for (let j = i + 1; j <= b; j++) if (items[j].ok) return j; return -1; };
+    const prevOk = i => { for (let j = i - 1; j >= 0; j--) if (items[j].ok) return j; return -1; };
+    const load = (v, x) => { if (v.dataset.u !== x.url) { v.dataset.u = x.url; v.src = x.url; } };
+    const other = () => vids[cur === vids[0] ? 1 : 0];
+    const here = () => k < 0 ? 0 : Math.max(0, Math.min(items[k].dur, cur.currentTime - srcOf(k).off));
+    function preload() {
+      const j = nextOf(k); if (j < 0) return;
+      const x = srcOf(j); if (x.url === srcOf(k).url) return;
+      const v = other(); load(v, x); v.pause(); if (Math.abs(v.currentTime - x.off) > 0.01) v.currentTime = x.off;
+    }
+    /** Go to card i, t seconds in. The old picture stays up until the new one is really showing (no black flash). */
+    async function go(i, t, run) {
+      const my = ++tok, x = srcOf(i);
+      const v = cur.dataset.u === x.url ? cur : other(), old = cur;
+      k = i; playing = run; ended = false;
+      load(v, x);
+      const at = x.off + Math.max(0, Math.min(t, x.dur - 0.05));
+      if (v !== old) old.pause();
+      if (Math.abs(v.currentTime - at) > 0.01) v.currentTime = at;
+      cur = v; paint();
+      try {
+        if (run) await v.play();
+        else { v.pause(); if (v.readyState < 2) await new Promise((ok, no) => { v.addEventListener('loadeddata', ok, { once: true }); v.addEventListener('error', no, { once: true }); }); }
+      } catch (e) {
+        if (my === tok && e?.name !== 'AbortError') { playing = false; paint(); toast(`第 ${i + 1} 段播放失败，文件可能已经不在了`); }
+      }
+      if (my !== tok) return;
+      vids.forEach(e => e.classList.toggle('on', e === v));
+      preload();
+    }
+    function stop() {
+      if (loop) return seam ? playSeam(seam.b) : go(list()[0].i, 0, true);
+      tok++; playing = false; ended = !seam; cur.pause(); paint();
+    }
+    function advance() {
+      const j = nextOf(k);
+      if (j < 0) return stop();
+      const a = srcOf(k), b = srcOf(j);
+      if (a.url === b.url) { k = j; paint(); } else go(j, 0, true);
+    }
+    function tick() {
+      raf = requestAnimationFrame(tick);
+      if (k < 0) return;
+      if (playing && !cur.seeking) {
+        const t = here(), last = nextOf(k) < 0;
+        if (seam && k === seam.b && t >= Math.min(2, items[k].dur - 0.03)) stop();
+        else if (cur.currentTime >= srcOf(k).off + items[k].dur - (last || mode !== 'exact' ? 0.03 : 0)) advance();
+      }
+      paintHead();
+    }
+    vids.forEach(v => v.addEventListener('ended', () => { if (v === cur && playing) advance(); }));
+    function playSeam(i) {
+      const p = prevOk(i); if (p < 0) return;
+      if (mode === 'exact' && !(inRange(p) && inRange(i))) setMode('quick');
+      seam = { a: p, b: i };
+      go(p, Math.max(0, items[p].dur - 2), true);
+    }
+    function toggle() {
+      if (playing) { tok++; playing = false; cur.pause(); paint(); return; }
+      if (k < 0 || ended || (!seam && !inRange(k))) { seam = null; return go(list()[0].i, 0, true); }
+      if (seam && k === seam.b && here() >= Math.min(2, items[k].dur - 0.03) - 0.05) seam = null;   // seam shown: carry on from here
+      go(k, here(), true);
+    }
+    function setMode(m) {
+      if (m === mode) return;
+      const t = here(), run = playing;
+      mode = m; seam = null;
+      const i = inRange(k) ? k : list()[0].i;
+      go(i, i === k ? t : 0, run);
+    }
+    function setRange(a, b) {
+      const l = items.filter(x => x.ok && x.i >= a && x.i <= b);
+      if (!l.length) return;
+      lo = a; hi = b; seam = null;
+      if (mode === 'exact' && !exactOk()) { mode = 'quick'; go(inRange(k) ? k : list()[0].i, 0, false); }
+      else if (!inRange(k)) go(list()[0].i, 0, false);
+      paint();
+    }
+    // ---- painting
+    function drawTl() {
+      tl.innerHTML = items.map(x => `<div class="sq-play-c ${x.ok ? '' : 'none'} ${x.warn && x.ok ? 'warn' : ''}" data-i="${x.i}" style="flex:${x.ok ? x.dur.toFixed(3) : '0 0 34px'}" title="${H(`第 ${x.i + 1} 段`)}${x.ok ? ` #${x.n} · ${fmtS(x.dur)}s` : ''}${x.warn ? ' · ' + H(x.warn) : ''}">${x.i + 1}${x.ok && prevOk(x.i) >= 0 ? `<button type="button" class="sq-play-seam ${joined(x.i) && prevOk(x.i) === x.i - 1 ? '' : 'cut'}" data-seam="${x.i}" title="只看这个接缝：前后各播 2 秒"></button>` : ''}</div>`).join('')
+        + '<div class="sq-play-h a" title="拖动选范围：从哪段开始"></div><div class="sq-play-h b" title="拖动选范围：到哪段结束"></div><i class="sq-play-head"></i>';
+    }
+    const cell = i => tl.querySelector(`.sq-play-c[data-i="${i}"]`);
+    function paintHead() {
+      const h = tl.querySelector('.sq-play-head'), c = cell(k); if (!h || !c) return;
+      h.style.left = c.offsetLeft + c.offsetWidth * Math.min(1, here() / items[k].dur) + 'px';
+      let at = 0; const l = list();
+      for (const x of l) { if (x.i >= k) break; at += x.dur; }
+      const txt = inRange(k) ? `${mmssd(at + here())} / ${mmssd(total(l))}` : `${mmssd(here())} / ${mmssd(items[k].dur)}`;
+      const el = $('.sq-play-time'); if (el.textContent !== txt) el.textContent = txt;
+    }
+    function paint() {
+      const l = list(), whole = lo === 0 && hi === n - 1, ok = exactOk();
+      const txt = (q, v) => { const e = $(q); if (e.dataset.v !== v) { e.dataset.v = v; e.textContent = v; } };
+      items.forEach(x => { const c = cell(x.i); if (c) { c.classList.toggle('out', x.i < lo || x.i > hi); c.classList.toggle('on', x.i === k); } });
+      const a = cell(lo), b = cell(hi);
+      if (a && b) { tl.querySelector('.sq-play-h.a').style.left = a.offsetLeft + 'px'; tl.querySelector('.sq-play-h.b').style.left = b.offsetLeft + b.offsetWidth + 'px'; }
+      txt('.sq-play-now', k < 0 ? '' : (seam ? `接缝：第 ${seam.a + 1} 段 → 第 ${seam.b + 1} 段` : `第 ${k + 1} 段 #${items[k].n}`));
+      txt('[data-act=play]', playing ? '⏸ 暂停播放' : '▶ 播放');
+      txt('.sq-play-range', whole ? `整片 · ${l.length} 段 · ${fmtS(total(l))} 秒` : `第 ${lo + 1}–${hi + 1} 段 · ${fmtS(total(l))} 秒`);
+      ov.querySelectorAll('[data-mode]').forEach(e => { e.classList.toggle('active', e.dataset.mode === mode); if (e.dataset.mode === 'exact') e.disabled = !ok; });
+      const stage = live?.running && { join: '拼接各段', level: '接缝调色', bridge: '接缝补帧（RIFE）' }[live.stage];
+      const g = $('[data-act=exact]');
+      g.disabled = !!live?.running || !!waiting; g.classList.toggle('hidden', ok);
+      txt('[data-act=exact]', waiting ? '正在做精确预览…' : '生成精确预览');
+      txt('[data-act=export]', ok ? '存为成片' : (whole ? '导出整片' : '导出这个范围'));
+      $('[data-act=export]').disabled = !!live?.running;
+      const w = l.find(x => x.warn);
+      txt('.sq-play-note', stage && waiting ? `正在${stage}` : w ? `⚠ 第 ${w.i + 1} 段：${w.warn}` : items.slice(lo, hi + 1).some(x => !x.ok) ? '灰色的段还没有成片，会跳过'
+        : ok ? '精确预览和导出的成片一样，存为成片不用重算' : '即时串播没有接缝调色和补帧，确认接缝请用精确预览');
+      paintHead();
+    }
+    // ---- events
+    const close = () => { cancelAnimationFrame(raf); tok++; vids.forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); }); document.removeEventListener('keydown', onKey, true); ov.remove(); player = null; };
+    function onKey(e) {
+      if (!document.body.contains(ov)) return;
+      if (e.key === 'Escape' && !document.fullscreenElement) { e.preventDefault(); e.stopPropagation(); return close(); }
+      if (e.target?.matches?.('input[type=range]') && e.key !== ' ') return;
+      const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+      if (e.key !== ' ' && !d) return;
+      e.preventDefault(); e.stopPropagation();
+      if (!d) return toggle();
+      if (k < 0) return;
+      seam = null;
+      const t = here() + d;
+      if (t < 0 && prevOk(k) >= lo) { const p = prevOk(k); go(p, items[p].dur + t, playing); }
+      else if (t >= items[k].dur && nextOf(k) >= 0) { const j = nextOf(k); go(j, t - items[k].dur, playing); }
+      else go(k, Math.max(0, t), playing);
+    }
+    document.addEventListener('keydown', onKey, true);
+    let grab = '';
+    const cellAt = x => { const cs = [...tl.querySelectorAll('.sq-play-c')]; const c = cs.find(e => x < e.getBoundingClientRect().right) || cs[cs.length - 1]; return c; };
+    tl.addEventListener('pointerdown', e => {
+      if (e.target.dataset.seam) return playSeam(+e.target.dataset.seam);
+      if (e.target.classList.contains('sq-play-h')) { grab = e.target.classList.contains('a') ? 'a' : 'b'; tl.setPointerCapture(e.pointerId); e.preventDefault(); return; }
+      const c = cellAt(e.clientX), i = +c.dataset.i;
+      if (!items[i].ok) return toast(`第 ${i + 1} 段还没有成片`);
+      if (i < lo || i > hi) setRange(Math.min(lo, i), Math.max(hi, i));
+      seam = null;
+      const r = c.getBoundingClientRect();
+      go(i, (e.clientX - r.left) / r.width * items[i].dur, playing);
+    });
+    tl.addEventListener('pointermove', e => {
+      if (!grab) return;
+      const i = +cellAt(e.clientX).dataset.i;
+      const a = grab === 'a' ? Math.min(i, hi) : lo, b = grab === 'b' ? Math.max(i, lo) : hi;
+      if (a !== lo || b !== hi) setRange(a, b);
+    });
+    ['pointerup', 'pointercancel'].forEach(t => tl.addEventListener(t, () => { grab = ''; }));
+    $('.sq-play-stage').addEventListener('click', toggle);
+    $('[data-act=vol]').addEventListener('input', e => vids.forEach(v => { v.volume = +e.target.value; }));
+    $('[data-act=loop]').addEventListener('change', e => { loop = e.target.checked; });
+    ov.addEventListener('click', async e => {
+      if (e.target === ov) return close();
+      const act = e.target.dataset?.act, m = e.target.dataset?.mode;
+      if (m) return setMode(m);
+      if (act === 'close') close();
+      else if (act === 'play') toggle();
+      else if (act === 'all') setRange(0, n - 1);
+      else if (act === 'full') { if (document.fullscreenElement) document.exitFullscreen(); else $('.sq-play-stage').requestFullscreen?.(); }
+      else if (act === 'exact') {
+        const mark = setTimeout(() => { if (waiting === mark && !live?.running) { waiting = 0; paint(); } }, 20000);   // never started (queued behind others / refused)
+        waiting = mark; waitRun = live?.started || 0; paint();   // only a run newer than this one counts
+        await api.submitFilm([lo + 1, hi + 1], true);
+        refreshStatus(); schedulePoll(1000);
+      } else if (act === 'export') {
+        if (!exactOk() && !api.confirmFilm([lo + 1, hi + 1])) return;
+        const rng = lo === 0 && hi === n - 1 ? null : [lo + 1, hi + 1];
+        close();   // progress and the finished film show on the page behind
+        await api.submitFilm(rng, false);
+        refreshStatus(); schedulePoll(1000);
+      }
+    });
+    player = {
+      refresh() {
+        const nw = playItems();
+        if (nw.length !== n) return close();
+        const old = JSON.stringify(items), wasOk = exactOk(), before = k >= 0 ? srcOf(k).url : '';
+        if (JSON.stringify(nw) !== old) { items = nw; drawTl(); if (!list().length) { lo = 0; hi = n - 1; } if (!list().length) return close(); }
+        if (mode === 'exact' && !exactOk()) mode = 'quick';
+        if (k >= 0 && (!items[k].ok || srcOf(k).url !== before)) go(items[k].ok ? k : list()[0].i, items[k].ok ? here() : 0, playing);
+        const failed = live?.error && live.started !== waitRun;
+        if (waiting && !live?.running && (exactOk() || failed)) {
+          clearTimeout(waiting); waiting = 0;
+          if (exactOk()) { toast('精确预览好了'); setMode('exact'); } else toast('精确预览没做成，看日志');
+        } else if (!wasOk && exactOk() && !playing) setMode('exact');
+        paint();
+      },
+    };
+    drawTl(); paint();
+    if (exactOk()) mode = 'exact';
+    go(list()[0].i, 0, true);
+    tick();
+  }
+
   // ------------------------------------------------------------------ @ mention
   let popEl = null;
   function hidePop() { if (popEl) { popEl.remove(); popEl = null; } }
@@ -772,14 +1046,15 @@
   // ------------------------------------------------------------------ drag reorder
   let dragId = null;
   let exportMode = false;   // 导出整片: next submit joins the main-line versions, renders nothing
+  let exportPreview = false;   // 串播 → 精确预览: that join stays in the project instead of going to videos/
   let exportRange = null;   // 导出指定范围: [from, to] segment numbers, only for that export
   let aDrag = null;   // asset being dragged: {ctx: 'pub'|'seg', sid, aid}
 
   // ------------------------------------------------------------------ status from backend
   let live = null, liveTimer = 0;
-  function schedulePoll() {
+  function schedulePoll(first) {
     clearTimeout(liveTimer);
-    liveTimer = setTimeout(async () => { if (!box()?.classList.contains('hidden')) await refreshStatus(); schedulePoll(); }, live?.running ? 1500 : 5000);
+    liveTimer = setTimeout(async () => { if (!box()?.classList.contains('hidden')) await refreshStatus(); schedulePoll(); }, first || (live?.running ? 1500 : 5000));
   }
   async function refreshStatus() {
     try {
@@ -787,6 +1062,7 @@
       const was = !!live?.running;
       const prevCur = live?.current;
       live = d.progress ? Object.assign(d.progress, { now: d.now || Date.now() / 1000 }) : null;
+      film = d.preview || null;
       if (live?.current !== prevCur) hudLast = { txt: '', frac: 0 };
       if (was !== !!live?.running) schedulePoll();
       paintLive();
@@ -800,6 +1076,7 @@
         if (!s.out || s.out._k !== key) { s.out = Object.assign({}, e, { _k: key }); changed = true; }
       });
       if (changed) { save(); if (!box()?.contains(document.activeElement)) render(); }
+      player?.refresh();
     } catch (e) { /* backend older than this file */ }
   }
 
@@ -1014,19 +1291,26 @@
     async exportFilm(keepRange) {
       if (!keepRange) exportRange = null;
       if (live?.running) return toast('正在出片，等这次跑完再导出整片');
-      const have = P.segs.filter(s => s.out);
-      if (!have.length) return toast('还没有任何一段出过片，没法导出整片');
+      if (!P.segs.some(s => s.out)) return toast('还没有任何一段出过片，没法导出整片');
+      if (!api.confirmFilm(exportRange)) return;
+      return api.submitFilm(exportRange, false);
+    },
+    /** Says what is off about the segments an export would join; false = the user backed out. */
+    confirmFilm(range) {
       const notes = [];
       P.segs.forEach((s, i) => {
-        if (exportRange && (i + 1 < exportRange[0] || i + 1 > exportRange[1])) return;
+        if (range && (i + 1 < range[0] || i + 1 > range[1])) return;
         if (!s.out) notes.push(`第 ${i + 1} 段还没出过片，不进整片`);
         else if (chainStale(s, i)) notes.push(`第 ${i + 1} 段是接着上一段旧版本出的，接缝可能对不上`);
         else if (s.lastSig && s.lastSig !== sigOf(s)) notes.push(`第 ${i + 1} 段改过参数还没重跑，会用上次的成片`);
       });
-      if (notes.length && !confirm('导出整片（用每段当前的主线版本，不重跑）：\n\n' + notes.join('\n') + '\n\n继续导出？')) return;
-      exportMode = true;
-      try { await submitGeneration(); } finally { exportMode = false; exportRange = null; }
+      return !notes.length || confirm('导出整片（用每段当前的主线版本，不重跑）：\n\n' + notes.join('\n') + '\n\n继续导出？');
     },
+    async submitFilm(range, preview) {
+      exportRange = range; exportPreview = preview; exportMode = true;
+      try { await submitGeneration(); } finally { exportMode = false; exportPreview = false; exportRange = null; }
+    },
+    playFilm() { openPlayer(); },
     viewTake(id, key) { viewTake[id] = key; render(); },
     // ---- 出入点 (Local): in/out per version; the raw clip is never touched
     async _trim(id, key, upd) {
@@ -1166,7 +1450,7 @@
       document.querySelector('.sq-menu')?.remove();
       const m = document.createElement('div');
       m.className = 'sq-menu';
-      m.innerHTML = `<div data-a="film" title="把每段当前的主线版本拼成整片（接缝调色 + 补帧），不重跑任何段">导出整片</div><div data-a="filmr" title="只把其中几段（例如第 2–4 段）拼起来导出">导出指定范围…</div><div class="sq-menu-sep"></div><div data-a="pexp" title="工程 + 所有用到的图片、视频、音频打成一个 zip，换电脑或发给别人都能直接导入">导出工程包（含素材 .zip）</div><div data-a="pimp">导入工程包 (.zip)</div><div class="sq-menu-sep"></div><div data-a="exp" title="只有段落和参数，素材还指向这台电脑上的文件">只导出工程 JSON（不含素材）</div><div data-a="imp">导入工程 / 故事板 JSON</div><div data-a="expand">全部展开</div><div data-a="fold">全部折叠</div><div data-a="new">新建空工程</div>`;
+      m.innerHTML = `<div data-a="playf" title="不导出，直接连着播放各段的主线版本；可以选范围、单独试看接缝">串播整片 / 指定范围</div><div data-a="film" title="把每段当前的主线版本拼成整片（接缝调色 + 补帧），不重跑任何段">导出整片</div><div data-a="filmr" title="只把其中几段（例如第 2–4 段）拼起来导出">导出指定范围…</div><div class="sq-menu-sep"></div><div data-a="pexp" title="工程 + 所有用到的图片、视频、音频打成一个 zip，换电脑或发给别人都能直接导入">导出工程包（含素材 .zip）</div><div data-a="pimp">导入工程包 (.zip)</div><div class="sq-menu-sep"></div><div data-a="exp" title="只有段落和参数，素材还指向这台电脑上的文件">只导出工程 JSON（不含素材）</div><div data-a="imp">导入工程 / 故事板 JSON</div><div data-a="expand">全部展开</div><div data-a="fold">全部折叠</div><div data-a="new">新建空工程</div>`;
       const r = e.target.getBoundingClientRect();
       m.style.left = Math.max(8, r.right - 250) + 'px'; m.style.top = (r.bottom + 4) + 'px';
       document.body.appendChild(m);
@@ -1174,6 +1458,7 @@
       setTimeout(() => document.addEventListener('click', off), 0);
       m.addEventListener('click', async (ev) => {
         const a = ev.target.dataset.a;
+        if (a === 'playf') { off(); api.playFilm(); return; }
         if (a === 'film') { off(); api.exportFilm(); return; }
         if (a === 'filmr') { off(); api.exportRangeFilm(); return; }
         if (a === 'pexp') { off(); api.exportPack(); return; }
@@ -1319,7 +1604,7 @@
       ui.segs.forEach(s => { delete s.out; });
       const cl = P.pub.contLora;
       return { project_id: P.projectId, project_name: P.name, keep_tail: !!P.keepTail,
-        cont_lora: cl && cl.file ? { file: cl.file, strength: Number(cl.strength ?? 0.5) } : null, seam_color: P.seamColor !== false, seam_bridge: P.seamBridge !== false, segments: segs, ui, export_film: film, export_range: film && exportRange ? exportRange : null };
+        cont_lora: cl && cl.file ? { file: cl.file, strength: Number(cl.strength ?? 0.5) } : null, seam_color: P.seamColor !== false, seam_bridge: P.seamBridge !== false, segments: segs, ui, export_film: film, export_preview: film && exportPreview, export_range: film && exportRange ? exportRange : null };
     },
     /** Gallery「复用参数」: restore a 多段 run exactly, or turn an old single-mode / storyboard task into segments. */
     fromParams(p) {
