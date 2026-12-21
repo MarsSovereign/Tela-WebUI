@@ -441,6 +441,7 @@ export async function saveCurrentAsRecipe() {
     refiner_residency: document.getElementById('pvRefinerRes')?.value || 'auto',
     metadata_mode: document.getElementById('pvMetaMode')?.value || 'embed',
     text_encoder: document.getElementById('pvTextEnc').value,
+    plato_key: globalThis.marsPlatoKey?.('pv') || '',  // Local
     expert_override: !!expertOverride,
     aspect: state.video.aspect, mp: state.video.mp, seconds: state.video.seconds,
     size: state.video.aspect === 'custom' ? getActiveCanvasSize('video') : '',
@@ -578,6 +579,7 @@ function _pqBuildSwapPayload(forSubmit = false) {
     attn_quant: isPro ? (document.getElementById('psAttnQuant')?.value || 'auto') : 'auto',
     vae_dec_quant: isPro ? (document.getElementById('psVaeDec')?.value || 'int8') : 'int8',
     text_encoder: isPro ? document.getElementById('psTextEnc').value : '',
+    plato_key: isPro ? (globalThis.marsPlatoKey?.('ps') || '') : '',  // Local
     ref_tokens: (!isRemake && isPro) ? document.getElementById('psRefTokens').value : 'full',
     use_codecopsd: !isRemake && isPro && document.getElementById('psRefTokens').value === 'codec',
     ref_cache: isPro ? (document.getElementById('psRefCache')?.value || 'off') : 'off',
@@ -718,6 +720,7 @@ function _pqBuildVideoPayload(forSubmit = false) {
     ...globalThis.audioLockPayload?.(isPro ? 'pv' : ''),  // Local
     dwd_adapter: dwdVal,
     text_encoder: isPro ? document.getElementById('pvTextEnc').value : '',
+    plato_key: isPro ? (globalThis.marsPlatoKey?.('pv') || '') : '',  // Local
     dit_quant: isPro ? document.getElementById('pvDitQuant').value : 'auto',
     attn_quant: isPro ? document.getElementById('pvAttnQuant').value : 'auto',
     vae_enc_quant: isPro ? document.getElementById('pvVaeEnc').value : 'auto',
@@ -817,6 +820,7 @@ function _pqBuildImagePayload() {
     image_vae: isPro ? document.getElementById('piImgVae').value : 'auto',
     snapback: isPro ? (document.getElementById('piSnapback')?.value || 'auto') : 'auto',  // Local: Ideogram edits
     text_encoder: isPro ? document.getElementById('piTextEnc').value : '',
+    plato_key: isPro ? (globalThis.marsPlatoKey?.('pi') || '') : '',  // Local
     prompt: state.image.prompt,
     keep_raw_prompt: isPro ? document.getElementById('piKeepRaw').checked : false,
     aspect: state.image.aspect,

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Mars's local routes: Plato Keys (UI hidden) and 多段 (mixed multi-segment) status / versions / project packs."""
+"""Mars's local routes: Plato Keys and 多段 (mixed multi-segment) status / versions / project packs."""
 
 from __future__ import annotations
 

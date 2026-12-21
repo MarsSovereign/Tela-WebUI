@@ -6151,5 +6151,17 @@
   "点确定才生效": "press OK to apply",
   "看的是完整原片": "This is the full original clip",
   "剪掉的部分随时能找回": "cut parts can always be brought back",
-  "关掉编辑器": "Close the editor"
+  "关掉编辑器": "Close the editor",
+  "省显存和硬盘": "saves VRAM and disk space",
+  "放模型目录的": "goes in the model folder under",
+  "编码器放": "encoders go in",
+  "没有找到": "none found",
+  "文件不在了": "file is gone",
+  "用不了": "cannot be used",
+  "小编码器用不了": "This small encoder cannot be used",
+  "小编码器要和": "small encoder works together with",
+  "现在没选": "none is picked now",
+  "会报错": "will stop with an error",
+  "要和小编码器": "works together with the small encoder",
+  "现在的文本编码器对不上": "the current text encoder does not match"
 }

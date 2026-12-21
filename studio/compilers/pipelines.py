@@ -1256,6 +1256,8 @@ def compile_video_plan(
 
     vid_models_args = ctx.models_args
     flags += _lx._local_extra_flags(req, cfg, [], "")  # Local: Plato Key
+    if plato_msg := _lx._local_plato_problem(req, cfg):
+        _add_conflict(conflicts, cid="plato_key_pair", layer="L0", severity="error", hard=False, message=plato_msg)
     audio_arg = _lx._local_audio_window(audio_arg, req)  # Local: dialogue audio lock
 
     # P0-2: tela inpaint auto-derives full_frames = ((count-5)/17)*17+5 from the canvas
@@ -2233,6 +2235,8 @@ def compile_swap_plan(
 
     swap_models_args = ctx.models_args
     flags += _lx._local_extra_flags(req, cfg, [], "")  # Local: Plato Key
+    if plato_msg := _lx._local_plato_problem(req, cfg):
+        _add_conflict(conflicts, cid="plato_key_pair", layer="L0", severity="error", hard=False, message=plato_msg)
     tela_exe = app_attr("TELA_EXE", TELA_EXE)
     dev_flags_fn = app_attr("_device_cli_flags", _device_cli_flags)
     cmd = [
@@ -2766,6 +2770,8 @@ def compile_image_plan(
 
     img_models_args = ctx.models_args
     flags += _lx._local_extra_flags(req, cfg, [], "")  # Local: Plato Key
+    if plato_msg := _lx._local_plato_problem(req, cfg):
+        _add_conflict(conflicts, cid="plato_key_pair", layer="L0", severity="error", hard=False, message=plato_msg)
     tela_exe = app_attr("TELA_EXE", TELA_EXE)
     dev_flags_fn = app_attr("_device_cli_flags", _device_cli_flags)
     cmd = [

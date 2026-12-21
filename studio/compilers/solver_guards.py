@@ -685,6 +685,7 @@ def _add_model_readiness(
     use_image_vae: bool = False,
 ) -> None:
     """Use the models that the command compiler selected, including supported fallbacks."""
+    from studio import local_ext as _lx  # Local
     from studio.compilers.specs_features import _normalize_extra_loras
 
     norm_extras_fn = app_attr("_normalize_extra_loras", _normalize_extra_loras)
@@ -713,7 +714,7 @@ def _add_model_readiness(
         missing.append(role_label)
     text = str(getattr(req, "text_encoder", "") or "").strip()
     if text not in ("", "auto"):
-        if not found(text, "available_text_encoders"):
+        if not found(text, "available_text_encoders") and not _lx._local_is_small_encoder(text):  # Local: Plato Key encoders
             missing.append(f"指定文本编码器 {text}")
     elif not scan.get("available_text_encoders"):
         missing.append("Qwen3-VL 文本编码器")

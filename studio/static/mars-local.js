@@ -1,7 +1,6 @@
 /* Mars's local Studio additions (classic script, loaded before the ESM app).
  * Upstream modules reach these through globalThis (each call site there is marked "Local:"), and these call
  * upstream's registered globals (state, esc, toast, buildTaskPayload, renderExtraLoras, ...) at run time.
- * Plato Key UI is not carried over (Mars turned it off 2026-12-11); the backend still accepts plato_key.
  */
 // Local fix: never write back into the number box being typed in. While typing "0." the box
 // reads as "" and writing that back wiped the decimal point.
@@ -13,7 +12,7 @@ function _mirrorNumInput(id, val) {
 // Local: a saved recipe is a full snapshot of the Pro video fields and comes back exactly as saved,
 // with no rule-based "correction" (upstream only stored a few fields and re-derived the rest by its rules).
 const RECIPE_SNAPSHOT_FIELDS = ['pvCkpt', 'pvDitQuant', 'pvLoraMode', 'pvLora', 'pvLoraStr', 'pvLora2', 'pvLora2Str', 'pvLoraOn', 'pvLora2On',
-  'pvDwd', 'pvTextEnc', 'pvSampler', 'pvSteps', 'pvCfg', 'pvNeg', 'pvShift', 'pvKnots', 'pvScheduler', 'pvSpark', 'pvTau', 'pvWarm',
+  'pvDwd', 'pvTextEnc', 'pvPlato', 'pvSampler', 'pvSteps', 'pvCfg', 'pvNeg', 'pvShift', 'pvKnots', 'pvScheduler', 'pvSpark', 'pvTau', 'pvWarm',
   'pvMinRows', 'pvStepCache', 'pvWinMode', 'pvWinF', 'pvWinO', 'pvWinBlend', 'pvWinRope', 'pvAttnQuant', 'pvVaeDec',
   'pvVaeEnc', 'pvCudaGraph', 'pvSpectral', 'pvRefCache', 'pvDenoise', 'pvDiffDiff', 'pvPixFmt', 'pvCrf', 'pvFacefix', 'pvKeepRaw',
   'pvExtra', 'pvUpToggle', 'pvUpscaler', 'pvUpScale', 'pvUpQuant', 'pvUpDetail', 'pvUpInterval', 'pvUpColorFix', 'pvUpTile'];
@@ -36,6 +35,7 @@ function _setRecipeField(el, v) {
 }
 
 function restoreRecipeFields(fields) {
+  fields = { pvPlato: '', ...fields };  // recipes saved before Plato Keys: no key, or it would stay on from the last setup
   const put = () => {
     for (const [id, v] of Object.entries(fields)) {
       const el = document.getElementById(id);
@@ -461,6 +461,7 @@ function marsIdeogramUi() {
   _ideoWasOn = on;
   document.getElementById('piSnapbackWrap')?.classList.toggle('hidden', !on);
   document.getElementById('piImgVae')?.closest('div')?.classList.toggle('hidden', on);
+  document.getElementById('piPlatoWrap')?.classList.toggle('hidden', on);
   marsIdeogramTextEnc(on);
 }
 
@@ -492,7 +493,9 @@ function marsIdeogramTextEnc(on) {
   }
 }
 // shared-panels refills every text-encoder list with the H3 files: put the Ideogram list back if it was showing
-function marsAfterFillTextEnc() {
+function marsAfterFillTextEnc(prev) {
+  appendSmallEncoders(prev);
+  if (_platoAt && Date.now() - _platoAt > 3000) loadPlatoKeys();  // models were rescanned: pick up new keys too
   const el = document.getElementById('piTextEnc');
   if (!el) return;
   if (el.dataset.ideo === '1') {  // the refill replaced our 8B list: keep the H3 pick for when H3 comes back
@@ -500,6 +503,77 @@ function marsAfterFillTextEnc() {
     if ([...el.options].some(o => o.value === _h3TeVal)) el.value = _h3TeVal;
   }
   marsIdeogramTextEnc(isIdeogramCkpt(document.getElementById('piCkpt')?.value));
+}
+
+// Plato Keys: a small Qwen3-VL 2B/4B/8B encoder + its key instead of the 32B encoder (tela --plato-key).
+// The small encoders sit in their own group under the 32B list, so the default pick never lands on one.
+const _TE_IDS = ['pvTextEnc', 'psTextEnc', 'piTextEnc'], _PLATO_IDS = ['pvPlato', 'psPlato', 'piPlato'];
+let PLATO_SCAN = { keys: [], encoders: [] }, _platoAt = 0;
+const _setIfOpt = (el, v) => { if (el && v && [...el.options].some(o => o.value === v)) el.value = v; };
+
+function appendSmallEncoders(prev) {
+  const encs = PLATO_SCAN.encoders || [];
+  _TE_IDS.forEach((id, i) => {
+    const el = document.getElementById(id);
+    if (!el || el.dataset.ideo === '1' && !prev) return;
+    const keep = prev ? prev[i] : el.value;
+    el.querySelector('optgroup[data-small-te]')?.remove();
+    if (encs.length) {
+      const g = document.createElement('optgroup');
+      g.dataset.smallTe = '1';
+      g.label = I18n.text('小编码器（需配 Plato Key）');
+      g.innerHTML = encs.map(e => `<option value="${esc(e.path)}" data-i18n-skip>${esc(`${e.family} ${e.size} · ${e.name} (${e.size_gb}G)`)}${e.ok ? '' : esc(' ⚠ ' + I18n.text(e.reason))}</option>`).join('');
+      el.appendChild(g);
+    }
+    _setIfOpt(el, keep);
+  });
+}
+
+async function loadPlatoKeys() {
+  _platoAt = Date.now();
+  try { PLATO_SCAN = await apiJson('/api/plato-keys'); } catch { return; }
+  const keys = PLATO_SCAN.keys || [];
+  for (const id of _PLATO_IDS) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    const keep = el.value;
+    el.innerHTML = `<option value="">${keys.length ? '不使用（默认 32B 编码器）' : '不使用（没有找到 Key）'}</option>` +
+      keys.map(k => `<option value="${esc(k.path)}" data-i18n-skip>${esc(`${k.name} (${k.size_mb} MB)`)}${esc(k.ok ? ` · Qwen3-VL ${k.donor}` : ' ⚠ ' + I18n.text(k.reason))}</option>`).join('');
+    _setIfOpt(el, keep);
+  }
+  const ideo = document.getElementById('piTextEnc')?.dataset.ideo === '1';
+  if (ideo) marsIdeogramTextEnc(false);
+  appendSmallEncoders();
+  if (ideo) marsIdeogramTextEnc(true);
+}
+
+function marsPlatoKey(p) {
+  if (p === 'pi' && isIdeogramCkpt(document.getElementById('piCkpt')?.value)) return '';  // Ideogram reads the 8B encoder directly
+  return document.getElementById(p + 'Plato')?.value || '';
+}
+
+// An encoder and its key belong together: picking a small encoder picks its key, picking a 32B one drops the key.
+function _onTextEncPick(e) {
+  const i = _TE_IDS.indexOf(e.target.id), key = i < 0 ? null : document.getElementById(_PLATO_IDS[i]);
+  if (!key || e.target.dataset.ideo === '1') return;
+  const enc = (PLATO_SCAN.encoders || []).find(x => x.path === e.target.value);
+  const cur = (PLATO_SCAN.keys || []).find(k => k.path === key.value);
+  if (!enc) key.value = '';
+  else if (!cur || cur.d_source !== enc.hidden) key.value = (PLATO_SCAN.keys || []).find(k => k.ok && k.d_source === enc.hidden)?.path || '';
+}
+
+// Small encoders and keys only exist once the scan answers, after the page state was put back.
+function _bootPlatoKeys() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(WORKSPACE_KEY) || 'null')?.allFields || {}; } catch {}
+  document.addEventListener('change', _onTextEncPick, true);  // before the selects' own handlers read the values
+  loadPlatoKeys().then(() => {
+    [..._TE_IDS, ..._PLATO_IDS].forEach(id => {
+      const el = document.getElementById(id), v = saved[id];
+      if (v && el?.dataset.ideo !== '1' && [...(PLATO_SCAN.keys || []), ...(PLATO_SCAN.encoders || [])].some(x => x.path === v)) _setIfOpt(el, v);
+    });
+    schedulePreview(true);
+  });
 }
 
 function marsIdeogramBadge(ckpt) {
@@ -579,6 +653,7 @@ function marsOnBoot() {
   SEARCH_SELECT_IDS.forEach(id => enhanceSearchSelect(document.getElementById(id)));
   ['video', 'swap', 'image'].forEach(f => renderExtraLoras(f));
   loadIdeogram().then(() => { if (!_wsRestoring) restoreIdeogramCkpt(); });
+  _bootPlatoKeys();
   restoreWorkspaceSession();  // reopen exactly where the page was left
   window.SeqUI?.init();  // 多段
   if (mode === 'pro' && ['standard', 'multiref', 'fl2va', 'shots'].includes(state.video.submode || 'standard')) setVidSubmode('seq');
@@ -776,7 +851,7 @@ Object.assign(globalThis, {
   _mirrorNumInput, snapshotRecipeFields, restoreRecipeFields, enhanceSearchSelect, ssOpenFor, ssClose,
   marsEnhanceSearchSelect: enhanceSearchSelect,
   renderBeginnerLoras, audioLockPayload, marsAfterRenderExtraLoras, marsAfterUpdateExtraLora,
-  marsAfterRefreshCompatibilitySelects, marsOnBoot, marsAfterFillImgCkpt, marsIdeogramBadge, marsIdeogramMagic, saveWorkspaceNow, marsClearWorkspaceSession, marsWsRestoring,
+  marsAfterRefreshCompatibilitySelects, marsOnBoot, marsAfterFillImgCkpt, marsAfterFillTextEnc, marsPlatoKey, marsIdeogramBadge, marsIdeogramMagic, saveWorkspaceNow, marsClearWorkspaceSession, marsWsRestoring,
   marsPreviewReset, marsPreviewFrame, marsPreviewIdle,
 });
 

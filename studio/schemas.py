@@ -80,7 +80,7 @@ class CommonGenMixin(PostUpscalerMixin):
     extra_loras: list[dict[str, Any]] = []
     lora_enabled: bool = True  # Local: per-LoRA on/off switches (an extra LoRA row carries "enabled": false)
     lora2_enabled: bool = True
-    plato_key: str = ""  # Local: Plato Key (UI hidden)
+    plato_key: str = ""  # Local: Plato Key
     audio_lock_start: float | None = None  # Local: dialogue audio lock window
     audio_lock_end: float | None = None
     text_encoder: str = ""

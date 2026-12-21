@@ -974,7 +974,11 @@
               <div class="lbl">文本编码器 (Text Encoder)</div>
               <select id="pvTextEnc" onchange="schedulePreview()"></select>
             </div>
-            <div>
+            <div id="pvPlatoWrap">
+              <div class="lbl">Plato Key（小编码器投影）</div>
+              <select id="pvPlato" onchange="markProCustom();schedulePreview()" title="配合 Qwen3-VL 2B / 4B / 8B 小文本编码器使用，省显存和硬盘。Key 放模型目录的 plato_keys 文件夹，编码器放 text_encoders。官方 Key：huggingface.co/datasets/sfumato-ai/tela-showcase → plato-keys/keys"></select>
+            </div>
+            <div style="grid-column:1/-1;">
               <div class="lbl"><span class="lsw-wrap">主 LoRA + 强度 <label class="lsw" title="本次生成用不用这个 LoRA（关掉后选择保留，随时再打开）"><input type="checkbox" id="pvLoraOn" checked onchange="telaLoraToggle(this)" /><i></i></label></span></div>
               <div style="display:flex;gap:6px;">
                 <select id="pvLora" onchange="syncVidField('lora', this.value)" style="flex:1;"></select>
@@ -1717,6 +1721,10 @@
               <div class="lbl">文本编码器</div>
               <select id="psTextEnc" onchange="schedulePreview()"></select>
             </div>
+            <div id="psPlatoWrap">
+              <div class="lbl">Plato Key（小编码器投影）</div>
+              <select id="psPlato" onchange="schedulePreview()" title="配合 Qwen3-VL 2B / 4B / 8B 小文本编码器使用，省显存和硬盘。Key 放模型目录的 plato_keys 文件夹，编码器放 text_encoders。官方 Key：huggingface.co/datasets/sfumato-ai/tela-showcase → plato-keys/keys"></select>
+            </div>
             <div id="psRefTokensWrap">
               <div class="lbl">参考 Token 裁剪</div>
               <select id="psRefTokens" onchange="enforceManualFoolproofing();schedulePreview()">
@@ -2258,7 +2266,11 @@
               <div class="lbl">文本编码器</div>
               <select id="piTextEnc" onchange="updateCli()"></select>
             </div>
-            <div>
+            <div id="piPlatoWrap">
+              <div class="lbl">Plato Key（小编码器投影）</div>
+              <select id="piPlato" onchange="updateCli()" title="配合 Qwen3-VL 2B / 4B / 8B 小文本编码器使用，省显存和硬盘。Key 放模型目录的 plato_keys 文件夹，编码器放 text_encoders。官方 Key：huggingface.co/datasets/sfumato-ai/tela-showcase → plato-keys/keys"></select>
+            </div>
+            <div style="grid-column:1/-1;">
               <div class="lbl"><span class="lsw-wrap">风格 LoRA + 强度 <label class="lsw" title="本次生成用不用这个 LoRA（关掉后选择保留，随时再打开）"><input type="checkbox" id="piLoraOn" checked onchange="telaLoraToggle(this)" /><i></i></label></span></div>
               <div style="display:flex;gap:6px;">
                 <select id="piLora" onchange="syncImgField('lora', this.value)" style="flex:1;"></select>

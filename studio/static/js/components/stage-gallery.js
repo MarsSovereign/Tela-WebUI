@@ -413,6 +413,7 @@ export function renderStageParamsFold(kind, item) {
       `Min Rows ${_v(p.spark_min_rows, '自动')}`, `${_T('块序复用')} ${_v(p.spark_reblock_reuse, 'on')}`].join(' · '),
     [`${_T('组合引导')} ${_v(p.guidance, '关')}`, `SLG ${_v(p.slg, '关')}`, `${_T('精炼器驻留')} ${_v(p.refiner_residency, 'auto')}`,
       `${_T('元数据')} ${_v(p.metadata_mode, 'embed')}`].join(' · '),
+    _on(p.plato_key) ? `Plato Key ${_lName(p.plato_key)} · ${_T('文本编码器')} ${_lName(p.text_encoder)}` : '',
     _on(p.dwd_adapter) ? `DWD ${_lName(p.dwd_adapter)}` : '',
     String(p.extra_args || '').trim() ? `${_T('附加参数')} ${String(p.extra_args).trim()}` : '',
   ];
@@ -881,6 +882,7 @@ export function applyMetaParamsToWorkspace(kind, rawParams, opts = {}) {
     if (p.prompt_neg != null) document.getElementById('pvNeg').value = p.prompt_neg;
     _sgSetIfOpt('pvCkpt', p.checkpoint || 'auto', 'auto');
     _sgSetIfOpt('pvTextEnc', p.text_encoder || '', '');
+    _sgSetIfOpt('pvPlato', p.plato_key || '', '');  // Local
     _sgSetIfOpt('pvDitQuant', p.dit_quant || 'auto', 'auto');
     _sgSetIfOpt('pvAttnQuant', p.attn_quant || 'auto', 'auto');
     _sgSetIfOpt('pvVaeEnc', p.vae_enc_quant || 'auto', 'auto');
@@ -981,6 +983,7 @@ export function applyMetaParamsToWorkspace(kind, rawParams, opts = {}) {
     _sgSetIfOpt('piCkpt', p.checkpoint || 'auto', 'auto');
     _sgSetIfOpt('piImgVae', p.image_vae || 'auto', 'auto');
     _sgSetIfOpt('piTextEnc', p.text_encoder || '', '');
+    _sgSetIfOpt('piPlato', p.plato_key || '', '');  // Local
     updateImgEngineBadge();
     refreshCompatibilitySelects();
     if (p.lora != null) {
@@ -1062,6 +1065,7 @@ export function applyMetaParamsToWorkspace(kind, rawParams, opts = {}) {
   _sgSetIfOpt('psSpark', p.spark_mode || 'auto', 'auto');
   _sgSetIfOpt('psCkpt', p.checkpoint || 'auto', 'auto');
   _sgSetIfOpt('psTextEnc', p.text_encoder || '', '');
+  _sgSetIfOpt('psPlato', p.plato_key || '', '');  // Local
   _sgSetIfOpt('psDitQuant', p.dit_quant || 'auto', 'auto');
   _sgSetIfOpt('psAttnQuant', p.attn_quant || 'auto', 'auto');
   _sgSetIfOpt('psVaeDec', p.vae_dec_quant || 'int8', 'int8');

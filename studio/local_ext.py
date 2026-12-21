@@ -78,7 +78,7 @@ def _doctor_from_text(out: str) -> dict[str, Any] | None:
     return data
 
 
-# ------------------------------------------------------------------ Plato Key (UI hidden) + dialogue audio lock
+# ------------------------------------------------------------------ Plato Key + dialogue audio lock
 def _local_model_roots(cfg: dict[str, Any]) -> list[Path]:
     roots: list[Path] = []
     seen: set[str] = set()
@@ -224,6 +224,34 @@ def _local_extra_flags(req: Any, cfg: dict[str, Any], available_loras: list[dict
         hit = Path(pk) if Path(pk).is_absolute() else next((f for f in _local_plato_key_files(cfg) if f.name == pk), None)
         flags += ["--plato-key", str(hit) if hit else pk]
     return flags
+
+
+def _local_is_small_encoder(value: str) -> bool:
+    """A 2B/4B/8B encoder picked for a Plato Key: Studio's own scan only lists the 32B ones."""
+    p = Path(str(value or "").strip())
+    return p.is_absolute() and p.exists() and _local_inspect_small_encoder(p) is not None
+
+
+def _local_plato_problem(req: Any, cfg: dict[str, Any]) -> str:
+    """Why tela would refuse this encoder + key pair ('' = fine). Reads two file headers at most."""
+    pk = str(getattr(req, "plato_key", "") or "").strip()
+    te = Path(str(getattr(req, "text_encoder", "") or "").strip())
+    enc = _local_inspect_small_encoder(te) if te.is_absolute() and te.exists() else None
+    if enc and not enc["ok"]:
+        return f"小编码器用不了：{enc['reason']}"
+    if not pk or pk.lower() == "none":
+        return f"Qwen3-VL {enc['size']} 小编码器要和 Plato Key 一起用，现在没选 Key，tela 会报错" if enc and enc["size"] else ""
+    key_p = Path(pk) if Path(pk).is_absolute() else next((f for f in _local_plato_key_files(cfg) if f.name == pk), Path(pk))
+    if not key_p.is_file():
+        return f"Plato Key 文件不在了：{key_p.name}"
+    key = _local_inspect_plato_key(key_p)
+    if not key["ok"]:
+        return f"Plato Key 用不了：{key['reason']}"
+    if not enc:
+        return f"Plato Key 要和小编码器 Qwen3-VL {key['donor']} 一起用，现在的文本编码器对不上"
+    if enc["hidden"] != key["d_source"]:
+        return f"Plato Key 要和小编码器 Qwen3-VL {key['donor']} 一起用，现在的文本编码器对不上：{enc['size']}"
+    return ""
 
 
 def _local_audio_window(audio_arg: str, req: Any) -> str:
@@ -1126,6 +1154,8 @@ __all__ = [
     "_local_plato_key_files",
     "_local_st_header",
     "_local_inspect_plato_key",
+    "_local_is_small_encoder",
+    "_local_plato_problem",
     "_local_inspect_small_encoder",
     "_local_small_text_encoders",
     "_local_extra_flags",

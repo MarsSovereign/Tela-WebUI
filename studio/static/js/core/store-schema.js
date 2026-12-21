@@ -706,17 +706,17 @@ export function captureWorkspacePrefs() {
       batchSeedMode: state.upscale.batchSeedMode || 'random'
     },
     controls: _pickCtrlVals([
-      'pvCkpt', 'pvDitQuant', 'pvAttnQuant', 'pvTextEnc', 'pvLoraMode', 'pvLora2', 'pvLora2Str',
+      'pvCkpt', 'pvDitQuant', 'pvAttnQuant', 'pvTextEnc', 'pvPlato', 'pvLoraMode', 'pvLora2', 'pvLora2Str',
       'pvVaeEnc', 'pvVaeDec', 'pvCudaGraph', 'pvRefVlmDrop', 'pvRefCache', 'pvCrf', 'pvPixFmt',
       'pvSampler', 'pvSteps', 'pvCfg', 'pvShift', 'pvKnots', 'pvScheduler', 'pvSpark',
       'pvTau', 'pvWarm', 'pvMinRows', 'pvStepCache', 'pvWinMode', 'pvWinF', 'pvWinO', 'pvWinBlend', 'pvDwd',
       'pvGuidance', 'pvSlg', 'pvRefinerRes', 'pvMetaMode',
-      'psCkpt', 'psDitQuant', 'psAttnQuant', 'psTextEnc', 'psRefTokens', 'psRefCache', 'psVaeDec',
+      'psCkpt', 'psDitQuant', 'psAttnQuant', 'psTextEnc', 'psPlato', 'psRefTokens', 'psRefCache', 'psVaeDec',
       'psLoraMode', 'psLora2', 'psLora2Str', 'psSampler', 'psSteps', 'psCfg', 'psShift', 'psKnots',
       'psSpark', 'psTau', 'psWarm', 'psMinRows', 'psStepCache', 'psWinMode', 'psWinF', 'psWinO',
       'psWinBlend', 'psAudio', 'psCrf', 'psPixFmt', 'psCudaGraph', 'psGuideMp', 'psStyle', 'psKeepBg',
       'psGuidance', 'psSlg', 'psRefinerRes', 'psMetaMode',
-      'piCkpt', 'piDitQuant', 'piAttnQuant', 'piTextEnc', 'piVae', 'piLora2', 'piLora2Str',
+      'piCkpt', 'piDitQuant', 'piAttnQuant', 'piTextEnc', 'piPlato', 'piVae', 'piLora2', 'piLora2Str',
       'piSteps', 'piCfg', 'piKeepRaw', 'piGuidance', 'piSlg', 'piRefinerRes', 'piMetaMode',
       'pvKeepRaw', 'puCrf', 'puPixFmt'
     ])
