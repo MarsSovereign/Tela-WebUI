@@ -157,7 +157,7 @@ def api_seq_take_select(body: SeqTakeSelectReq) -> dict[str, Any]:
     return {"ok": True, "key": t["key"]}
 
 
-class SeqRouteReq(BaseModel):  # 多段 故事板 — put a whole route's versions on the main line
+class SeqRouteReq(BaseModel):  # 多段 故事板树谱 — put a whole route's versions on the main line
     project_id: str
     segments: list[dict[str, Any]]
     keep_tail: bool = True

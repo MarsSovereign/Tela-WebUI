@@ -37,7 +37,7 @@
   }
   function defaultProject() {
     return {
-      projectId: 'p' + Date.now().toString(36), name: '多段视频', contEnabled: true, keepTail: true, seamColor: true, seamBridge: true,
+      projectId: 'p' + Date.now().toString(36), name: '多段视频', contEnabled: true, keepTail: true, seamColor: true, seamRife: false,
       pub: { prompt: '', assets: [], open: true }, segs: [newSeg()],
     };
   }
@@ -52,6 +52,7 @@
   function setProject(d) {
     P = Object.assign(defaultProject(), d);
     P.pub = Object.assign({ prompt: '', assets: [], open: true }, d.pub || {});
+    delete P.seamBridge;  // was on by default; continued seams already line up, so the redraw is now opt-in (seamRife)
     P.segs = d.segs.map(s => newSeg(s));
     const rs = (Array.isArray(P.routes) ? P.routes : []).filter(r => r && r.id && (r.id === P.rid || (Array.isArray(r.segs) && r.segs.length)));
     if (!rs.some(r => r.id === P.rid)) { P.rid = uid(); rs.unshift({ id: P.rid, name: '主线' }); }
@@ -227,15 +228,15 @@
     el.innerHTML = `
       <div class="sq-head">
         <input class="sq-name" value="${H(P.name)}" title="工程名（成片文件名）" onchange="SeqUI.set('name', this.value)" />
-        ${P.routes.length > 1 ? `<select class="sq-mini sq-route" title="正在编辑哪条路线；在右边的「故事板」里能看到所有路线" onchange="SeqUI.goRoute(this.value)">${P.routes.map(r => `<option value="${r.id}" ${r.id === P.rid ? 'selected' : ''}>${H(r.name)}</option>`).join('')}</select>` : ''}
+        ${P.routes.length > 1 ? `<select class="sq-mini sq-route" title="正在编辑哪条路线；在右边的「故事板树谱」里能看到所有路线" onchange="SeqUI.goRoute(this.value)">${P.routes.map(r => `<option value="${r.id}" ${r.id === P.rid ? 'selected' : ''}>${H(r.name)}</option>`).join('')}</select>` : ''}
         <span class="sq-sum">${P.segs.length} 段 · 约 ${fmtS(totalSeconds())} 秒</span>
         <span class="sq-grow"></span>
         <label class="sq-chk" title="关掉后所有段都硬切，不承接上一段"><input type="checkbox" ${P.contEnabled ? 'checked' : ''} onchange="SeqUI.set('contEnabled', this.checked)" /> 段间承接</label>
         <label class="sq-chk" title="连着承接的几段，颜色整体对齐这一串的第一段（防止越往后越亮、越艳），接缝处剩下的差距在前后各 1 秒内抹平。硬切的段不动。"><input type="checkbox" ${P.seamColor !== false ? 'checked' : ''} onchange="SeqUI.set('seamColor', this.checked)" /> 接缝调色</label>
-        <label class="sq-chk" title="用 RIFE 重画每个承接接缝前后各 2 帧，动作的一下突变变成平滑过渡（借用 ComfyUI 的 Python 和 RIFE 模型，几秒钟）。硬切的段不动。"><input type="checkbox" ${P.seamBridge !== false ? 'checked' : ''} onchange="SeqUI.set('seamBridge', this.checked)" /> 接缝补帧</label>
+        <label class="sq-chk" title="一般不用开：承接的接缝动作本来就连着，补帧会重画前后各 2 帧，画面会变糊，看着像顿了一下。只在接缝处动作明显突跳时再试（需要 ComfyUI 的 RIFE）。"><input type="checkbox" ${!!P.seamRife ? 'checked' : ''} onchange="SeqUI.set('seamRife', this.checked)" /> 接缝补帧</label>
         <label class="sq-chk" title="勾选：承接段多出来的尾巴也保留（成片稍长）；不勾：每段严格按设定秒数裁剪"><input type="checkbox" ${P.keepTail ? 'checked' : ''} onchange="SeqUI.set('keepTail', this.checked)" /> 保留尾帧</label>
         <button type="button" class="btn btn-sm btn-blue" onclick="SeqUI.playFilm()" title="不导出，直接连着播放各段的主线版本；可以选范围、单独试看接缝">▶ 串播</button>
-        <button type="button" class="btn btn-sm" onclick="SeqUI.exportFilm()" title="把每段当前的主线版本拼成整片（接缝调色 + 补帧），不重跑任何段">导出整片</button>
+        <button type="button" class="btn btn-sm" onclick="SeqUI.exportFilm()" title="把每段当前的主线版本拼成整片（按勾选的接缝设置处理），不重跑任何段">导出整片</button>
         <button type="button" class="btn btn-sm" onclick="SeqUI.menu(event)">工程 ▾</button>
       </div>
       <div class="sq-live-slot">${liveBar()}</div>
@@ -750,7 +751,7 @@
     };
   }
 
-  // ------------------------------------------------------------------ routes (故事板: several ways through the cards)
+  // ------------------------------------------------------------------ routes (故事板树谱: several ways through the cards)
   let outs = {};          // card id -> its entry from /api/seq/status, also for cards of other routes
   let switching = false;  // a route change is being applied
   const clone = o => JSON.parse(JSON.stringify(o));
@@ -826,7 +827,7 @@
     const ta = document.querySelector(`.sq-ta[data-seg="${id}"]`); if (!ta) return;
     ta.closest('.sq-card')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); ta.focus({ preventScroll: true });
   }, 30);
-  let tree = null;        // the 故事板 view (segments-tree.js), made when it is first shown
+  let tree = null;        // the 故事板树谱 view (segments-tree.js), made when it is first shown
   function paintTree() {
     if (!window.SeqTree || !P) return;
     tree = tree || window.SeqTree.create({ H, FPS, fmtS, toast, api: () => api, project: () => P, segsOf, routeTake, takesOf, mainTake, effOut, seamDir,
@@ -899,7 +900,7 @@
     function exactOk() {
       if (!film || !Array.isArray(film.sig)) return false;
       const l = list();
-      return film.color === (P.seamColor !== false) && film.bridge === (P.seamBridge !== false) && film.keep_tail === !!P.keepTail
+      return film.color === (P.seamColor !== false) && film.bridge === (!!P.seamRife) && film.keep_tail === !!P.keepTail
         && !l.some(x => x.warn.startsWith('承接'))
         && JSON.stringify(film.sig) === JSON.stringify(l.map((x, j) => [x.id, x.key, x.span?.[0], x.span?.[1], j > 0 && l[j - 1].i === x.i - 1 && joined(x.i)]));
     }
@@ -1646,7 +1647,7 @@
       toast(`第 ${i + 1} 段主线换成 #${t.n || ''}` + (along.length ? `；第 ${along.join('、')} 段跟着换成了接它的版本` : '')
         + (again.length ? `；承接它的第 ${again.join('、')} 段已勾上运行，点生成会重跑` : ''));
     },
-    // ---- 故事板 routes
+    // ---- 故事板树谱 routes
     paintTree,
     treeView(on) { paintTree(); tree?.show(on); },
     async goRoute(rid) {
@@ -1706,7 +1707,7 @@
       if (live?.running) return toast('正在出片，等这次跑完再删路线');
       const others = P.routes.filter(x => x.id !== rid), shared = new Set(others.flatMap(x => segsOf(x).map(s => s.id)));
       const own = segsOf(r).filter(s => !shared.has(s.id)), clips = own.flatMap(s => takesOf(s).map(t => ({ sid: s.id, key: t.key })));
-      const pick = await askChoice('删除路线', `删除「${H(r.name)}」？和别的路线共用的段不受影响。` + (clips.length ? `<br><br>只有这条路线在用的视频：<b>${clips.length}</b>。一起删掉的话，缓存和画廊里的都会删除，<b>删了不能恢复</b>；留着的话文件还占着硬盘，但故事板上看不到了。` : ''),
+      const pick = await askChoice('删除路线', `删除「${H(r.name)}」？和别的路线共用的段不受影响。` + (clips.length ? `<br><br>只有这条路线在用的视频：<b>${clips.length}</b>。一起删掉的话，缓存和画廊里的都会删除，<b>删了不能恢复</b>；留着的话文件还占着硬盘，但故事板树谱上看不到了。` : ''),
         [{ label: '取消', value: null }, ...(clips.length ? [{ label: '只删路线，视频留着', value: 'keep' }, { label: '连视频一起删', value: 'all', cls: 'btn-red' }] : [{ label: '删除', value: 'keep', cls: 'btn-red' }])]);
       if (!pick || !P.routes.includes(r)) return;
       if (rid === P.rid) { const at = P.routes.indexOf(r); if (!(await enterRoute(P.routes[at - 1] || P.routes[at + 1]))) return; }
@@ -1822,7 +1823,7 @@
       document.querySelector('.sq-menu')?.remove();
       const m = document.createElement('div');
       m.className = 'sq-menu';
-      m.innerHTML = `<div data-a="playf" title="不导出，直接连着播放各段的主线版本；可以选范围、单独试看接缝">串播整片 / 指定范围</div><div data-a="film" title="把每段当前的主线版本拼成整片（接缝调色 + 补帧），不重跑任何段">导出整片</div><div data-a="filmr" title="只把其中几段（例如第 2–4 段）拼起来导出">导出指定范围…</div><div class="sq-menu-sep"></div><div data-a="pexp" title="工程 + 所有用到的图片、视频、音频打成一个 zip，换电脑或发给别人都能直接导入">导出工程包（含素材 .zip）</div><div data-a="pimp">导入工程包 (.zip)</div><div class="sq-menu-sep"></div><div data-a="exp" title="只有段落和参数，素材还指向这台电脑上的文件">只导出工程 JSON（不含素材）</div><div data-a="imp">导入工程 / 故事板 JSON</div><div data-a="expand">全部展开</div><div data-a="fold">全部折叠</div><div data-a="new">新建空工程</div>`;
+      m.innerHTML = `<div data-a="playf" title="不导出，直接连着播放各段的主线版本；可以选范围、单独试看接缝">串播整片 / 指定范围</div><div data-a="film" title="把每段当前的主线版本拼成整片（按勾选的接缝设置处理），不重跑任何段">导出整片</div><div data-a="filmr" title="只把其中几段（例如第 2–4 段）拼起来导出">导出指定范围…</div><div class="sq-menu-sep"></div><div data-a="pexp" title="工程 + 所有用到的图片、视频、音频打成一个 zip，换电脑或发给别人都能直接导入">导出工程包（含素材 .zip）</div><div data-a="pimp">导入工程包 (.zip)</div><div class="sq-menu-sep"></div><div data-a="exp" title="只有段落和参数，素材还指向这台电脑上的文件">只导出工程 JSON（不含素材）</div><div data-a="imp">导入工程 / 故事板 JSON</div><div data-a="expand">全部展开</div><div data-a="fold">全部折叠</div><div data-a="new">新建空工程</div>`;
       const r = e.target.getBoundingClientRect();
       m.style.left = Math.max(8, r.right - 250) + 'px'; m.style.top = (r.bottom + 4) + 'px';
       document.body.appendChild(m);
@@ -1973,7 +1974,7 @@
       delete ui.routes;   // a run belongs to one route; ui.rid says which (see restoreUi)
       const cl = P.pub.contLora;
       return { project_id: P.projectId, project_name: P.name, keep_tail: !!P.keepTail,
-        cont_lora: cl && cl.file ? { file: cl.file, strength: Number(cl.strength ?? 0.5) } : null, seam_color: P.seamColor !== false, seam_bridge: P.seamBridge !== false, segments: segs, ui, export_film: film, export_preview: film && exportPreview, export_range: film && exportRange ? exportRange : null,
+        cont_lora: cl && cl.file ? { file: cl.file, strength: Number(cl.strength ?? 0.5) } : null, seam_color: P.seamColor !== false, seam_bridge: !!P.seamRife, segments: segs, ui, export_film: film, export_preview: film && exportPreview, export_range: film && exportRange ? exportRange : null,
         keep_keys: [...new Set(P.routes.filter(r => r.id !== P.rid).flatMap(r => Object.values(r.active || {})))] };
     },
     /** Gallery「复用参数」: restore a 多段 run exactly, or turn an old single-mode / storyboard task into segments. */

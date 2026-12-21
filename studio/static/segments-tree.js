@@ -1,4 +1,4 @@
-/* Local: 多段 故事板树谱 — every route of the project as one tree, in the stage area (成片 | 故事板).
+/* Local: 多段 故事板树谱 — every route of the project as one tree, in the stage area (成片 | 故事板树谱).
  * The idea of a storyboard tree comes from ComfyUI-MiniMaxH3-PrefixStream (MIT); this is our own code.
  * segments.js owns the project and every action; this file only places the cards, draws them and passes clicks on.
  */
@@ -81,8 +81,8 @@
       if (root !== host || !host.firstElementChild) {
         root = host; last = {}; view.tag = view.at = '';
         const b = (act, label, tip) => `<button type="button" class="btn btn-sm" data-act="${act}" title="${tip}">${label}</button>`;
-        host.innerHTML = `<div class="sqt-bar"><b>故事板</b><select class="sq-mini sqt-routes" title="正在编辑的路线（蓝线）"></select>${b('rename', '改名', '给这条路线改名')}${b('delroute', '删除路线', '删掉这条路线；和别的路线共用的段不受影响')}
-          <span class="sq-grow"></span>${b('here', '看这条路线', '把正在编辑的路线放到画面里')}${b('fit', '看全部', '缩放到能看见所有卡片')}${b('out', '−', '缩小')}<span class="sq-sub mono sqt-z" data-i18n-skip></span>${b('in', '+', '放大')}${b('big', '铺满窗口', '故事板铺满整个窗口（Esc 退出）')}</div>
+        host.innerHTML = `<div class="sqt-bar"><b>故事板树谱</b><select class="sq-mini sqt-routes" title="正在编辑的路线（蓝线）"></select>${b('rename', '改名', '给这条路线改名')}${b('delroute', '删除路线', '删掉这条路线；和别的路线共用的段不受影响')}
+          <span class="sq-grow"></span>${b('here', '看这条路线', '把正在编辑的路线放到画面里')}${b('fit', '看全部', '缩放到能看见所有卡片')}${b('out', '−', '缩小')}<span class="sq-sub mono sqt-z" data-i18n-skip></span>${b('in', '+', '放大')}${b('big', '铺满窗口', '故事板树谱铺满整个窗口（Esc 退出）')}</div>
           <div class="sqt-view"><div class="sqt-world"><svg class="sqt-lines"></svg><div class="sqt-cards"></div></div></div>
           <div class="sqt-info"></div>`;
         bind();

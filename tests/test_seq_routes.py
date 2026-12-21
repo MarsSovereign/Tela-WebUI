@@ -1,4 +1,4 @@
-"""Local: 多段 故事板 — switching a whole route, stills, kept versions, packs with several routes."""
+"""Local: 多段 故事板树谱 — switching a whole route, stills, kept versions, packs with several routes."""
 from __future__ import annotations
 
 import json

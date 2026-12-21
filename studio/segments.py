@@ -1310,7 +1310,7 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
     if not seq.get("export_film"):
         # a normal run hands back only the segments that ran; the whole film is joined by 工程 ▾ → 导出整片
         return _emit_segments(req, base, segs, results, name, out_root, deps, ffprobe, log, pid)
-    want_color, want_bridge = bool(seq.get("seam_color", True)), bool(seq.get("seam_bridge", True))
+    want_color, want_bridge = bool(seq.get("seam_color", True)), bool(seq.get("seam_bridge", False))
     work_dir = proj_dir / "work"
     work_dir.mkdir(parents=True, exist_ok=True)
     # what the joined film is made of; the player compares it with the cards to tell whether a preview is current
