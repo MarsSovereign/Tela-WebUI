@@ -7,6 +7,14 @@ The history of upstream Tela Studio up to v0.5.1, which this fork is built on, i
 
 ---
 
+## Unreleased
+
+### New
+- **Hide all warnings**: a new switch under Settings → MCP & appearance stops showing parameter and VRAM warnings. Rendering is not affected, and a missing model is still reported.
+
+### Fixed
+- 多段 no longer warns about the 22-second limit and || splits because of the film's total length. The pre-run check, VRAM estimate included, now looks at the longest segment, and only warns when a single segment is over 22 seconds, naming it.
+
 ## 2026.12.21
 
 ### Highlight: storyboard tree

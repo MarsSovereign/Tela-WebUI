@@ -360,6 +360,7 @@ def compile_video_plan(
 ) -> dict[str, Any]:
     """Single source of truth for Video generation (L0 -> L6 priority compiler + preview + execution)."""
     req = _lx.apply_lora_switches(req)  # Local: LoRAs switched off in the UI are not rendered
+    req, seq_no = _lx.seq_check_req(req)  # Local: 多段 is checked by its longest segment
     ctx = _build_compiler_context(cfg, doc, req)
     models_dir = ctx.models_dir
     extra_roots = ctx.extra_roots
@@ -1036,7 +1037,17 @@ def compile_video_plan(
     vplan["single_pass_lock_wf"] = wsafe["single_pass_lock_wf"]
     vplan["recommended_beats"] = rec_beats
 
-    if not wsafe["is_shots"] and not wsafe["is_inpaint"] and not is_dub:
+    if seq_no:  # Local: || splits belong to one long take; a segment is only told when it is too long itself
+        if dur_s > MAX_SAFE_SINGLE_PASS_SECONDS:
+            _add_conflict(
+                conflicts,
+                cid="seq_segment_too_long",
+                layer="L4",
+                severity="warn",
+                hard=False,
+                message=f"第 {seq_no} 段一次要出 {dur_s:.1f}s（含承接的帧），超过 22 秒，容易动作重复或爆显存，建议拆成两段。",
+            )
+    elif not wsafe["is_shots"] and not wsafe["is_inpaint"] and not is_dub:
         if dur_s > MAX_SAFE_SINGLE_PASS_SECONDS:
             if wsafe["has_multi_video"] and not mv_win_supported:
                 _add_conflict(

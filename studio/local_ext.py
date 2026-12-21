@@ -275,6 +275,30 @@ def basename_low(name: str) -> str:
 
 
 # ------------------------------------------------------------------ 多段 (mixed multi-segment) hooks
+def seq_check_req(req: Any) -> tuple[Any, int]:
+    """多段 renders one segment at a time, so the pre-run check looks at the longest segment to render, not at the whole
+    film. Returns (request reduced to that segment, its number); (req, 0) when the request is not a 多段 one."""
+    segs = [s for s in ((getattr(req, "seq", None) or {}).get("segments") or []) if isinstance(s, dict)]
+    if (getattr(req, "video_submode", "") or "").strip().lower() != "seq" or not segs:
+        return req, 0
+    from studio.compilers.media_grid import seconds_to_h3_frames
+    from studio.segments import FPS, seam_plan, snap_ctx
+
+    heads, tails = seam_plan(segs)
+
+    def total(i: int) -> int:  # same length the run uses: locked frames of the neighbours + the new ones
+        new = seconds_to_h3_frames(max(0.5, float(segs[i].get("seconds") or 5.0)))
+        held = (snap_ctx(segs[i].get("ctx") or 22) if heads[i] else 0) + (snap_ctx(segs[i].get("ctx_next") or 22) if tails[i] is not None else 0)
+        return 17 * -(-(held + new - 5) // 17) + 5 if held else new
+
+    made = [i for i, s in enumerate(segs) if str(s.get("type") or "").lower() != "clip"]
+    todo = [i for i in made if segs[i].get("run", True)] or made
+    if not todo:
+        return req, 0
+    top = max(todo, key=total)
+    return req.model_copy(update={"seconds": total(top) / FPS, "prompt": str(segs[top].get("prompt") or ""), "window_mode": "off"}), top + 1
+
+
 def seq_dispatch(req: Any, cfg: dict[str, Any], doc: dict[str, Any]) -> dict[str, Any] | None:
     """Runs a 多段 sequence when the request is one; None means "not ours, carry on"."""
     if not (getattr(req, "seq", None) and (getattr(req, "video_submode", "") or "").strip().lower() == "seq"):

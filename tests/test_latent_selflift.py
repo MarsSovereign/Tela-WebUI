@@ -33,6 +33,23 @@ class LatentSelfLiftSizingTests(unittest.TestCase):
                                         aspect="16:9", mp="0.98", lora="none", **kw)
             return studio_app.compile_swap_plan(req, cfg, doc, is_preview=True)
 
+    def test_multi_segment_is_checked_by_its_longest_segment(self):
+        seg = {"type": "t2v", "prompt": "Snow falls", "run": True}
+
+        def plan(*segs):
+            return self._plan("video", video_submode="seq", seconds=sum(s["seconds"] for s in segs), seq={"project_id": "p", "segments": list(segs)})
+
+        ids = lambda p: {c["id"] for c in p["conflicts"]}
+        ok = plan({**seg, "seconds": 15}, {**seg, "seconds": 10, "continue_prev": True, "ctx": 22}, {**seg, "seconds": 10, "continue_prev": True})
+        self.assertFalse(ids(ok) & {"long_video_requires_prompt_beats", "window_per_beat_too_long", "seq_segment_too_long", "tela_auto_window_risk"}, ok["conflicts"])
+        self.assertNotIn("||", ok["vram_plan"]["summary"])
+        self.assertLessEqual(ok["effective"]["frames"], 362)
+        # 21.5 s of new frames + the frames held from the segment before is over the limit
+        long = plan({**seg, "seconds": 5}, {**seg, "seconds": 21.5, "continue_prev": True, "ctx": 22})
+        self.assertIn("第 2 段", next(c["message"] for c in long["conflicts"] if c["id"] == "seq_segment_too_long"))
+        done = plan({**seg, "seconds": 5}, {**seg, "seconds": 30, "run": False})
+        self.assertNotIn("seq_segment_too_long", ids(done))
+
     def test_video_split_canvas_is_output(self):
         plan = self._plan("video", latent_upscaler="auto", latent_upscaler_mode="split", steps=10,
                           latent_upscaler_s2=3, latent_upscaler_ratio=0.5)

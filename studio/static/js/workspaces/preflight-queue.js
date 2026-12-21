@@ -1185,8 +1185,29 @@ export async function applyFixPatch(patch) {
   schedulePreview(true);
 }
 
+// Local: settings switch "hide all warnings" (kept in this browser). Only the display changes; runs were never blocked.
+const HIDE_WARNINGS_KEY = 'tela.ui.hideWarnings';
+export function warningsHidden() {
+  try { return localStorage.getItem(HIDE_WARNINGS_KEY) === '1'; } catch { return false; }
+}
+
+export function setWarningsHidden(on) {
+  try { localStorage.setItem(HIDE_WARNINGS_KEY, on ? '1' : '0'); } catch { /* private mode */ }
+  if (lastPreviewPlan) renderConflictsAndVram(lastPreviewPlan);
+}
+
+{
+  const box = globalThis.document?.getElementById?.('cfgHideWarnings');
+  if (box) box.checked = warningsHidden();
+}
+
 export function renderConflictsAndVram(plan) {
   lastPreviewPlan = plan;
+  if (warningsHidden()) {
+    const v = plan.vram_plan || {};
+    const quiet = v.level === 'warn' || v.level === 'err' ? { ...v, level: 'ok', summary: '警告已在设置里关闭', commit_tight: false, stream_floor_tight: false } : v;
+    plan = { ...plan, conflicts: [], vram_plan: quiet };
+  }
   const out = document.getElementById('pCliOut');
   if (out && plan.cmd_display) out.textContent = plan.cmd_display;
 
@@ -1765,7 +1786,7 @@ registerActions({
   applyRecipe, saveCurrentAsRecipe, deleteRecipe, invalidateParsedComfy, parseComfyJson,
   saveParsedComfyRecipe, buildTaskPayload, renderModelReadiness, openModelReadinessDetails,
   schedulePreview, updateCli, applyFixPatch, renderConflictsAndVram, runLivePreview,
-  openPreflightModal, preflightRecheck, preflightFixOne, preflightFixAll, confirmPreflightRun,
+  openPreflightModal, preflightRecheck, preflightFixOne, preflightFixAll, confirmPreflightRun, setWarningsHidden,
   submitGeneration, openTaskDrawer, closeTaskDrawer, switchTaskDrawerTab, applyQueueSnapshot,
   refreshQueueAndHistory, _kindBadgeLabel, _statusBadgeLabel, _seedModeLabel,
   renderBatchQueuePane, toggleQueuePause, reorderPendingTask, removeQueueTask, clearPendingQueue,

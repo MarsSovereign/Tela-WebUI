@@ -3407,6 +3407,10 @@
             <button type="button" class="seg-item" data-val="dark" onclick="setTheme('dark')">暗色模式</button>
           </div>
         </div>
+        <div class="sw-row">
+          <span>关闭所有警告（参数和显存警告都不再显示，不影响出片）</span>
+          <label class="sw"><input type="checkbox" id="cfgHideWarnings" onchange="setWarningsHidden(this.checked)" /><span class="sw-bg"></span></label>
+        </div>
         <div style="display:flex;flex-direction:column;gap:9px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
             <div class="lbl" style="margin:0;"><span>局域网 MCP 算力服务（仅远程调控渲染）</span></div>
