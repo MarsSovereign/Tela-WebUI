@@ -686,8 +686,7 @@ def apply_route(proj_dir: Path, ffmpeg: str, segs: list[dict[str, Any]], keep_ta
     man_p = proj_dir / "manifest.json"
     manifest = json.loads(man_p.read_text(encoding="utf-8")) if man_p.is_file() else {}
     n = len(segs)
-    heads = [bool(s.get("continue_prev")) and i > 0 for i, s in enumerate(segs)]
-    tails = [bool(s.get("continue_next")) and i + 1 < n for i, s in enumerate(segs)]
+    heads, tails = seam_plan(segs)
     chosen: list[dict[str, Any] | None] = []
     for s in segs:
         entry = manifest.get(safe_id(s.get("id")))
@@ -711,14 +710,15 @@ def apply_route(proj_dir: Path, ffmpeg: str, segs: list[dict[str, Any]], keep_ta
                     else:
                         t[k] = max(0, int(v))
             frames = int(t.get("frames") or 0)
-            linked = (not heads[i] or chosen[i - 1]) and (not tails[i] or chosen[i + 1])
+            linked = (not heads[i] or chosen[i - 1]) and (tails[i] is None or chosen[tails[i]])
             if frames and linked:  # a neighbour without a clip yet: leave the film part as it was made
                 ch = snap_ctx(s.get("ctx") or 22) if heads[i] else 0
-                ct = snap_ctx(s.get("ctx_next") or 22) if tails[i] else 0
-                srcs = ([chosen[i - 1]["key"] + (f"@{outs[i - 1]}" if outs.get(i - 1) is not None else "")] if heads[i] else []) + \
-                       ([chosen[i + 1]["key"]] if tails[i] else [])
-                need_start = i > 0 and tails[i - 1]
-                span0 = body_span(frames, ch, ct, int(round(max(0.5, float(s.get("seconds") or 5.0)) * FPS)), keep_tail,
+                ct = snap_ctx(s.get("ctx_next") or 22) if tails[i] is not None else 0
+                srcs = ([src_key(chosen[i - 1]) + (f"@{outs[i - 1]}" if outs.get(i - 1) is not None else "")] if heads[i] else []) + \
+                       ([src_key(chosen[tails[i]])] if tails[i] is not None else [])
+                need_start = i in tails
+                want = frames if t.get("clip") else int(round(max(0.5, float(s.get("seconds") or 5.0)) * FPS))
+                span0 = body_span(frames, ch, ct, want, keep_tail,
                                   need_start=need_start, need_end=i + 1 < n and heads[i + 1])
                 locks = [bool(ch > 0 or need_start), bool(ct > 0)]
                 a, b = trim_span(span0, t, lock_start=locks[0], lock_end=locks[1])
@@ -820,7 +820,10 @@ def delete_take(proj_dir: Path, videos_dir: Path, sid: str, key: str, cascade: b
     target = next((t for t in seg_takes(entry)[0] if t["key"] == key), None)
     if not target:
         raise ValueError("这个版本已经不在了")
-    children = take_children(manifest, {key})
+    # another version with the same ends carries on for the segments made from this one
+    name = src_key(target)
+    twin = any(t["key"] != key and src_key(t) == name for t in seg_takes(entry)[0])
+    children = [] if twin else take_children(manifest, {key, name})
     doomed: dict[str, set[str]] = {sid: {key}}
     if cascade:
         for csid, t in children:
@@ -858,10 +861,10 @@ def delete_take(proj_dir: Path, videos_dir: Path, sid: str, key: str, cascade: b
             for kt in seg_takes(manifest.get(csid) or {})[0]:
                 if kt["key"] != t["key"]:
                     continue
-                if kt.get("prev_key") == key:
+                if kt.get("prev_key") in (key, name):
                     kt["prev_sid"], kt["prev_no"] = sid, target.get("no")
                 for s in kt.get("srcs") or []:
-                    if isinstance(s, dict) and s.get("key") == key:
+                    if isinstance(s, dict) and s.get("key") in (key, name):
                         s["sid"], s["no"] = sid, target.get("no")
     outs = []
     for clip in _take_outputs(videos_dir, raws - {""}):
@@ -875,20 +878,33 @@ def delete_take(proj_dir: Path, videos_dir: Path, sid: str, key: str, cascade: b
     return {"deleted": deleted, "outputs": outs, "main_changed": main_changed}
 
 
+def seam_plan(segs: list[dict[str, Any]]) -> tuple[list[bool], list[int | None]]:
+    """What each segment hangs on: heads[i] = it opens on the previous one's ending; tails[i] = index of the segment
+    whose opening it ends on (the next one, or the first one for a closing 闭环 segment), None = free ending.
+    An imported clip is finished material: others can hang on it, it hangs on nothing."""
+    n = len(segs)
+    made = [str(s.get("type") or "").lower() != "clip" for s in segs]
+    heads = [made[i] and bool(s.get("continue_prev")) and i > 0 for i, s in enumerate(segs)]
+    tails = [None if not made[i] else i + 1 if s.get("continue_next") and i + 1 < n else
+             0 if s.get("continue_loop") and i == n - 1 and i > 0 else None for i, s in enumerate(segs)]
+    return heads, tails
+
+
 def seq_order(segs: list[dict[str, Any]]) -> list[int]:
     """Render order: a segment comes after every neighbour it continues from (↓ head and/or ↑ tail), else in film
     order. Raises on a seam set both ways (the two segments would wait for each other)."""
     n = len(segs)
-    heads = [bool(s.get("continue_prev")) and i > 0 for i, s in enumerate(segs)]
-    tails = [bool(s.get("continue_next")) and i + 1 < n for i, s in enumerate(segs)]
+    heads, tails = seam_plan(segs)
     for i in range(n - 1):
-        if tails[i] and heads[i + 1]:
+        if tails[i] == i + 1 and heads[i + 1]:
             raise RuntimeError(f"第 {i + 1} 段设了倒接第 {i + 2} 段，第 {i + 2} 段又承接第 {i + 1} 段，互相等对方，没法出片")
     order: list[int] = []
     left = list(range(n))
     while left:
         placed = set(order)
-        ready = [i for i in left if (not heads[i] or i - 1 in placed) and (not tails[i] or i + 1 in placed)]
+        ready = [i for i in left if (not heads[i] or i - 1 in placed) and (tails[i] is None or tails[i] in placed)]
+        if not ready:
+            raise RuntimeError("这几段的接缝绕成了一圈，互相等对方，没法出片")
         order += ready
         left = [i for i in left if i not in ready]
     return order
@@ -968,6 +984,12 @@ def set_take_trim(proj_dir: Path, ffmpeg: str, sid: str, key: str, in_f: int | N
     return {"span": [s, e], "span0": list(span0), "in_f": t.get("in_f"), "out_f": t.get("out_f")}
 
 
+def src_key(t: dict[str, Any]) -> str:
+    """The name the segments continuing from this version know it by. A version with a moment redrawn still ends (and
+    opens) on the same frames, so it goes by the version it was made from and nothing after it has to run again."""
+    return str(t.get("like") or t["key"])
+
+
 def take_srcs(t: dict[str, Any]) -> list[dict[str, Any]]:
     """The versions one version was made from: [{key, sid, no, dir}] (older versions recorded only one, as prev_*)."""
     if isinstance(t.get("srcs"), list):
@@ -1001,6 +1023,341 @@ def run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict[
     return res
 
 
+def _seg_refs(ffmpeg: str, seg: dict[str, Any], no: int, media_dir: Path) -> tuple[list[str], list[Any]]:
+    """A segment's references as tela arguments, and what they add to its fingerprint (images / videos / audios keep
+    their own numbering, in this order)."""
+    items: list[str] = []
+    stamps: list[Any] = []
+    for r in seg.get("refs") or []:
+        kind = str(r.get("kind") or "image")
+        path = str(r.get("path") or "").strip()
+        if not path:
+            continue
+        if not Path(path).is_file():
+            raise RuntimeError(f"第 {no} 段素材不存在：{path}")
+        if kind == "image":
+            size = str(r.get("size") or "match").strip() or "match"
+            items.append(f"{path}:{size}")
+        else:
+            items.append(trim_media(ffmpeg, path, r.get("start"), r.get("end"), kind, media_dir))
+        stamps.append([kind, path, _file_stamp(path), r.get("start"), r.get("end"), r.get("size")])
+    return items, stamps
+
+
+_OV_KEYS = ("lora", "lora_strength", "lora_mode", "extra_loras", "sampler", "steps", "cfg", "knots", "shift", "seed")
+
+
+def _latent_guard(upd: dict[str, Any], base: Any, seg: dict[str, Any], deps: dict[str, Any]) -> str:
+    """Rendering onto a canvas with its sound locked: switch the latent upscaler off where tela refuses it. Returns why.
+
+    tela < 0.5.26 refuses the overlap audio lock with the latent upscaler (#460); 0.5.26 accepts it, but with
+    --canvas/--mask only in a two-stage mode (split or refine), so upscale_only still skips it."""
+    mode = str(upd.get("latent_upscaler_mode") or getattr(base, "latent_upscaler_mode", "split") or "split")
+    name = str(upd.get("latent_upscaler") or getattr(base, "latent_upscaler", "") or "").lower()
+    if name in ("", "off", "none") or str(seg.get("upscale") or "inherit") == "off":
+        return ""
+    if deps.get("latent_audio_window") and not (mode == "upscale_only" and name != "same_size"):
+        return ""
+    upd["latent_upscaler"] = "off"
+    upd["aspect"] = "custom"
+    upd["size"] = _final_size(base, deps["resolve_video_size"])
+    return ("潜空间二采的「只放大不重采」不能用在承接段" if deps.get("latent_audio_window")
+            else "tela 还不允许潜空间二采和承接段的声音锁定同时用（tela#460）")
+
+
+def _keep_render(res: dict[str, Any], proj_dir: Path) -> Path:
+    """Move a finished render (and its info) out of videos/ into the project."""
+    tmp = Path(res["path"])
+    out = proj_dir / tmp.name
+    shutil.move(str(tmp), str(out))
+    meta = tmp.with_suffix(".meta.json")
+    if meta.is_file():
+        shutil.move(str(meta), str(out.with_suffix(".meta.json")))
+    try:
+        tmp.parent.rmdir()
+        tmp.parent.parent.rmdir()
+    except OSError:
+        pass
+    return out
+
+
+def _add_take(takes: list[dict[str, Any]], t: dict[str, Any], held: set[str]) -> None:
+    """Add a version under a key of its own; the oldest ones nobody shows go when there are too many."""
+    keys = {x["key"] for x in takes}
+    key = t["fp"] if t["fp"] not in keys else f"{t['fp']}#{len(takes) + 1}"
+    while key in keys:
+        key += "+"
+    t.update(key=key, no=max((int(x.get("no") or 0) for x in takes), default=0) + 1, at=int(time.time()))
+    takes.append(t)
+    while len(takes) > MAX_TAKES:
+        old = next((x for x in takes if x["key"] not in held and x["key"] != key), None)
+        if old is None:
+            break
+        takes.remove(old)
+        _drop_take_files(old)
+
+
+# ---- 导入现成视频当一段
+def project_size(manifest: dict[str, Any], ffprobe: str = "") -> tuple[int, int] | None:
+    """Picture size of the project's rendered versions (None: nothing rendered yet)."""
+    for e in manifest.values():
+        for t in reversed(seg_takes(e)[0]) if isinstance(e, dict) else []:
+            if t.get("clip"):
+                continue
+            if t.get("size"):
+                return int(t["size"][0]), int(t["size"][1])
+            if ffprobe and Path(str(t.get("raw") or "")).is_file():  # made before versions recorded their size
+                i = probe(ffprobe, Path(t["raw"]))
+                if i["width"]:
+                    return int(i["width"]), int(i["height"])
+    return None
+
+
+def ensure_clip_take(ffmpeg: str, ffprobe: str, proj_dir: Path, manifest: dict[str, Any], seg: dict[str, Any], no: int,
+                     size: str, held: set[str]) -> tuple[dict[str, Any], bool]:
+    """The version of an imported clip card: its file cut to [start, end), at 24 fps and the project's picture size
+    (filled and cropped, never bars). Made once, reused while the file and the cut stay the same. Returns (take, made)."""
+    clip = seg.get("clip") if isinstance(seg.get("clip"), dict) else {}
+    src = str(clip.get("path") or "").strip()
+    if not src or not Path(src).is_file():
+        raise RuntimeError(f"第 {no} 段是导入的视频，但视频文件不存在：{src or '未选择'}")
+    start, end = float(clip.get("start") or 0.0), clip.get("end")
+    fp = fingerprint(["clip", _file_stamp(src), Path(src).name, round(start, 3), None if end in (None, "") else round(float(end), 3)])
+    sid = safe_id(seg.get("id") or f"s{no}")
+    takes = [t for t in seg_takes(manifest.get(sid) or {})[0] if Path(str(t.get("raw") or "")).is_file()]
+    same = [t for t in takes if t.get("fp") == fp]
+    if same:
+        return same[-1], False
+    wh = project_size(manifest, ffprobe)
+    if wh is None:
+        m = re.fullmatch(r"\s*(\d+)\s*x\s*(\d+)\s*", str(size or ""))
+        info = {} if m else probe(ffprobe, Path(src))
+        wh = (int(m[1]), int(m[2])) if m else (int(info["width"]) // 2 * 2, int(info["height"]) // 2 * 2)
+    w, h = wh
+    if w < 2 or h < 2:
+        raise RuntimeError(f"第 {no} 段：读不出这个视频的画面")
+    out = proj_dir / f"clip{no:02d}_{fp[:8]}_{int(time.time()) % 100000:05d}.mp4"
+    proj_dir.mkdir(parents=True, exist_ok=True)
+    cmd = [ffmpeg, "-v", "error", "-y", "-ss", f"{start:.3f}"]
+    if end not in (None, ""):
+        cmd += ["-t", f"{max(0.05, float(end) - start):.3f}"]
+    cmd += ["-i", src, "-map", "0:v:0", "-map", "0:a:0?", "-vf",
+            f"fps={FPS},scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},setsar=1",
+            "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", *_color_tags(ffmpeg, src),
+            "-c:a", "aac", "-b:a", "256k", "-ar", "32000", "-ac", "2", str(out)]
+    _run(cmd)
+    n = int(probe(ffprobe, out)["frames"])
+    if n < 5:
+        out.unlink(missing_ok=True)
+        raise RuntimeError(f"第 {no} 段：导入的视频太短（{n} 帧），至少要 5 帧")
+    take = {"fp": fp, "raw": str(out), "clip": True, "frames": n, "size": [w, h], "srcs": [], "ctx": 0,
+            "prev_sid": "", "prev_no": 0, "prev_key": "", "seed": None, "ui_snap": seg.get("ui_snap")}
+    _add_take(takes, take, held)
+    manifest[sid] = {**(manifest.get(sid) or {}), "takes": takes}
+    return take, True
+
+
+def import_clip(ffmpeg: str, ffprobe: str, proj_dir: Path, seg: dict[str, Any], no: int, size: str) -> dict[str, Any]:
+    """Import a clip card right away, without a run. Returns its version."""
+    man_p = proj_dir / "manifest.json"
+    manifest = json.loads(man_p.read_text(encoding="utf-8")) if man_p.is_file() else {}
+    t, _ = ensure_clip_take(ffmpeg, ffprobe, proj_dir, manifest, seg, no, size, set())
+    if not t.get("body") or not Path(str(t["body"])).is_file():
+        body = Path(t["raw"]).with_name(Path(t["raw"]).stem + "_body.mp4")
+        a, b = trim_span((0, int(t["frames"])), t, lock_start=False, lock_end=False)
+        trim_clip(ffmpeg, Path(t["raw"]), body, a, None, end_frame=b)
+        t.update(body=str(body), body_key=f"{a}:{b}:", span0=[0, int(t["frames"])], span=[a, b], locks=[False, False])
+    e = manifest[safe_id(seg.get("id") or f"s{no}")]
+    e.update(active=t["key"], fp=t["fp"], raw=t["raw"], body=t["body"], body_key=t["body_key"], ctx=0, frames=t["frames"])
+    tmp = man_p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(man_p)
+    return t
+
+
+# ---- 重拍片刻 / 整段精修
+def redo_span(a: int, b: int, total: int) -> tuple[int, int]:
+    """[a, b) widened to the 17-frame steps the model works in (…, 5, 22, 39, …; the clip's own ends count too)."""
+    a, b = max(0, min(int(a), total - 1)), max(1, min(int(b), total))
+    lo = 0 if a < 5 else 5 + (a - 5) // 17 * 17
+    hi = 5 if b <= 5 else 5 + -(-(b - 5) // 17) * 17
+    return lo, min(total, max(hi, lo + 1))
+
+
+def redo_keeps_ends(a: int, b: int, total: int, head: int) -> bool:
+    """The seams still hold: the last and the first 22 frames (what a neighbour is joined to) were not redrawn. A locked
+    head belongs to the previous segment, nobody continues from it."""
+    return b <= total - 22 and (a >= 22 or head > 0)
+
+
+def _run_redo(req: Any, base: Any, seq: dict[str, Any], segs: list[dict[str, Any]], manifest: dict[str, Any], man_p: Path,
+              cfg: dict[str, Any], doc: dict[str, Any], deps: dict[str, Any], prog: _Progress) -> dict[str, Any]:
+    """Redraw part of one version onto itself, as a new version of the same segment: strength 1 makes the picked
+    frames anew (重拍片刻), a low strength keeps them and only cleans them up (精修). Sound stays as it is."""
+    ffmpeg, ffprobe, log = deps["ffmpeg"], deps["ffprobe"], deps["log"]
+    rd = dict(seq["redo"])
+    sid = safe_id(rd.get("seg_id"))
+    idx = next((i for i, s in enumerate(segs) if safe_id(s.get("id")) == sid), -1)
+    takes, active = seg_takes(manifest.get(sid) or {})
+    src = next((t for t in takes if t["key"] == rd.get("key")), None)
+    if idx < 0 or not src or not Path(str(src.get("raw") or "")).is_file():
+        raise RuntimeError("要重拍的版本已经不在了，刷新一下再试")
+    if src.get("clip"):
+        raise RuntimeError("导入的视频不能重拍，只能剪")
+    no, seg, raw = idx + 1, segs[idx], Path(src["raw"])
+    info = probe(ffprobe, raw)
+    total = int(info["frames"])
+    strength = max(0.05, min(1.0, float(rd.get("strength") or 1.0)))
+    whole = bool(rd.get("whole"))
+    head = int(src.get("ctx") or 0) if any(s.get("dir") == "prev" for s in take_srcs(src)) else 0
+    a, b = (0, total) if whole else redo_span(rd.get("a") or 0, rd.get("b") or total, total)
+    pid = man_p.parent.name
+    prog.seg(sid, "running", frames=total, ctx=0)
+    work = man_p.parent / "work"
+    work.mkdir(parents=True, exist_ok=True)
+    tag = fingerprint([src["key"], a, b, strength])[:10]
+    mask = work / f"redo_{tag}_mask.mp4"
+    g = 255 if strength >= 1 else int(round(strength * 255))
+    parts = [("black", a), (f"0x{g:02x}{g:02x}{g:02x}", b - a), ("black", total - b)]
+    parts = [p for p in parts if p[1] > 0]
+    cmd = [ffmpeg, "-v", "error", "-y"]
+    for color, n in parts:
+        cmd += ["-f", "lavfi", "-i", f"color={color}:s={info['width']}x{info['height']}:r={FPS}:d={n / FPS + 1:.3f}"]
+    flt = ";".join(f"[{i}]trim=end_frame={n}[m{i}]" for i, (_c, n) in enumerate(parts))
+    flt += ";" + "".join(f"[m{i}]" for i in range(len(parts))) + f"concat=n={len(parts)}:v=1,setpts=N/{FPS}/TB"
+    _run([*cmd, "-filter_complex", flt, "-c:v", "libx264", "-crf", "0", "-pix_fmt", "yuv420p", "-frames:v", str(total), str(mask)])
+    ref_items, _ = _seg_refs(ffmpeg, seg, no, man_p.parent / "media")
+    ov = dict(seg.get("overrides") or {})
+    upd: dict[str, Any] = {
+        "prompt": str(rd.get("prompt") or seg.get("prompt") or ""), "prompt_neg": str(seg.get("prompt_neg") or base.prompt_neg or ""),
+        "seconds": round(total / FPS, 6), "window_mode": "off", "shots": [], "ref_items": [], "ref_image": "", "first_frame": "",
+        "last_frame": "", "keep_raw_prompt": True, "seq": None, "video_submode": "standard", "audio_mode": "generate",
+        "out_name": f"{SEQ_TMP}/{pid}/seg{no:02d}_{tag[:8]}_{int(time.time()) % 100000:05d}",
+    }
+    if "refmods" in seg:
+        upd["refmods"] = list(seg.get("refmods") or [])
+    upd.update({k: ov[k] for k in _OV_KEYS if ov.get(k) not in (None, "") and k != "seed"})
+    inj: dict[str, Any] = {"drop": ["--window-frames", "--window-overlap", "--window-rope", "--window-blend", "--audio",
+                                    "--first-frame", "--last-frame", "--canvas", "--mask", "--denoise"],
+                           "canvas": str(raw), "mask": str(mask)}
+    if str(seg.get("type") or "") == "r2v":
+        upd["video_submode"], upd["ref_items"] = "multiref", ref_items
+    elif ref_items:
+        inj["extra_refs"] = ref_items
+    csrc = str(raw).replace("\\", "/")
+    inj["audio"] = f"{csrc}:0s-{int(round(total / FPS * 1000))}ms" if info["has_audio"] else "none"
+    if str(seg.get("upscale") or "inherit") == "off":
+        upd["upscaler"] = upd["latent_upscaler"] = "off"
+    why = _latent_guard(upd, base, seg, deps)
+    if why:
+        log(f"[多段] 第 {no} 段：{why}，本段直接用 {upd['size']} 出片")
+    if all(str(upd.get(k) or getattr(base, k, "") or "off").lower() in ("off", "none") for k in ("upscaler", "latent_upscaler")):
+        upd["aspect"], upd["size"] = "custom", f"{info['width']}x{info['height']}"  # the version's own size, whatever is set now
+    what = f"整段精修，强度 {strength:g}" if whole else f"重做第 {a + 1}–{b} 帧，强度 {strength:g}"
+    log(f"[多段] ▶ 第 {no} 段 #{src.get('no')}：{what}，声音不变")
+    fields = type(base).model_fields
+    res = deps["worker"](base.model_copy(update={k: v for k, v in {**upd, "seg_inject": inj}.items() if k in fields}), cfg, doc)
+    out = _keep_render(res, man_p.parent)
+    if not whole:  # the frames that were not picked stay exactly as they were
+        splice_clip(ffmpeg, ffprobe, raw, out, a, b, total)
+    prog.seg(sid, "rendered")
+    t = {k: v for k, v in src.items() if k not in ("key", "no", "at", "raw", "body", "body_key", "like", "size")}
+    t.update(fp=src.get("fp") or src["key"], raw=str(out), reroll=False, seed=getattr(base, "seed", None),
+             size=[int(x) for x in (probe(ffprobe, out)["width"], probe(ffprobe, out)["height"])],
+             redo={"from": src.get("no"), "a": a, "b": b, "strength": strength, "whole": whole})
+    if (whole and strength <= 0.5) or redo_keeps_ends(a, b, total, head):
+        t["like"] = src_key(src)
+    held = {str(k) for k in (seq.get("keep_keys") or [])} | {src["key"], active}
+    _add_take(takes, t, held)
+    s0, s1 = t.get("span") or t.get("span0") or [0, total]
+    body = out.with_name(out.stem + "_body.mp4")
+    trim_clip(ffmpeg, out, body, int(s0), None, end_frame=int(s1))
+    t.update(body=str(body), body_key=str(src.get("body_key") or ""))
+    manifest[sid] = {"fp": t["fp"], "raw": str(out), "body": str(body), "ctx": t.get("ctx", 0), "frames": t.get("frames", total),
+                     "body_key": t["body_key"], "takes": takes, "active": t["key"]}
+    man_p.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
+    results = [{"id": sid, "index": idx, "status": "rendered", "raw": str(out), "body": str(body),
+                "raw_url": deps["outputs_url"](out), "body_url": deps["outputs_url"](body)}]
+    one = [{**s, "run": i == idx, **({"prompt": upd["prompt"]} if i == idx else {})} for i, s in enumerate(segs)]
+    return _emit_segments(req, base, one, results, safe_id(seq.get("project_name") or pid), deps["output_dir"] / "videos", deps, ffprobe, log, pid)
+
+
+# ---- 工程列表: the UI state of every 多段 project, kept next to its versions
+def save_project(root: Path, ui: dict[str, Any]) -> None:
+    pid = safe_id(ui.get("projectId"))
+    if not isinstance(ui.get("segs"), list) or not ui["segs"]:
+        raise ValueError("工程里没有段落")
+    d = root / pid
+    d.mkdir(parents=True, exist_ok=True)
+    tmp = d / f"project.{uuid.uuid4().hex[:8]}.tmp"
+    tmp.write_text(json.dumps(ui, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(d / "project.json")
+
+
+def load_project(root: Path, pid: str) -> dict[str, Any]:
+    p = root / safe_id(pid) / "project.json"
+    try:
+        ui = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError("找不到这个工程") from exc
+    return ui
+
+
+def list_projects(root: Path) -> list[dict[str, Any]]:
+    """Saved projects, the latest first: {id, name, segments, routes, rendered, at, poster}."""
+    out = []
+    for p in root.glob("*/project.json") if root.is_dir() else []:
+        try:
+            ui = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        man: dict[str, Any] = {}
+        try:
+            man = json.loads((p.parent / "manifest.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            pass
+        segs = [s for s in ui.get("segs") or [] if isinstance(s, dict)]
+        first = next((s for s in segs if safe_id(s.get("id")) in man), None)
+        e = man.get(safe_id(first.get("id"))) if first else None
+        text = next((str(s.get("prompt") or "").strip() for s in segs if str(s.get("prompt") or "").strip()), "")
+        out.append({"id": p.parent.name, "name": str(ui.get("name") or ""), "segments": len(segs), "routes": max(1, len(ui.get("routes") or [])),
+                    "rendered": sum(1 for x in man.values() if isinstance(x, dict) and seg_takes(x)[0]), "at": int(p.stat().st_mtime), "text": text[:80],
+                    "poster": {"seg_id": safe_id(first["id"]), "key": seg_takes(e)[1]} if e else None})
+    return sorted(out, key=lambda x: -x["at"])
+
+
+def delete_project(root: Path, pid: str) -> None:
+    """The project and every version in it. The clips and films already in videos/ stay."""
+    d = (root / safe_id(pid)).resolve()
+    if d.parent != root.resolve() or not (d / "project.json").is_file():
+        raise ValueError("找不到这个工程")
+    shutil.rmtree(d)
+
+
+def splice_clip(ffmpeg: str, ffprobe: str, old: Path, new: Path, a: int, b: int, total: int) -> None:
+    """In place: `new` keeps only its frames [a, b); the rest is `old`'s own picture, and all of its sound."""
+    i = probe(ffprobe, new)
+    w, h = i["width"], i["height"]
+    tmp = new.with_name(new.stem + "_splice.mp4")
+    parts = [("0", 0, a), ("1", a, b), ("0", b, total)]
+    parts = [p for p in parts if p[2] > p[1]]
+    flt = ";".join(f"[{s}:v]trim=start_frame={x}:end_frame={y},setpts=PTS-STARTPTS,scale={w}:{h}:flags=lanczos,setsar=1[p{k}]"
+                   for k, (s, x, y) in enumerate(parts))
+    flt += ";" + "".join(f"[p{k}]" for k in range(len(parts))) + f"concat=n={len(parts)}:v=1,setpts=N/{FPS}/TB[v]"
+    _run([ffmpeg, "-v", "error", "-y", "-i", str(old), "-i", str(new), "-filter_complex", flt, "-map", "[v]", "-map", "0:a?",
+          "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", *_color_tags(ffmpeg, new), "-c:a", "copy", str(tmp)])
+    tmp.replace(new)
+
+
+def anchor_picture(ffmpeg: str, raw: Path, key: str, work: Path) -> Path:
+    """首段锚点: one clean picture of the first segment (half a second in), shown to every continued one."""
+    out = work / f"anchor_{fingerprint([key, raw.name])[:12]}.png"
+    if not out.is_file():
+        work.mkdir(parents=True, exist_ok=True)
+        _run([ffmpeg, "-v", "error", "-y", "-i", str(raw), "-vf", "select=gte(n\\,12)", "-frames:v", "1", str(out)])
+    return out
+
+
 def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict[str, Any], prog: _Progress) -> dict[str, Any]:
     seq: dict[str, Any] = dict(req.seq or {})
     log: Callable[[str], None] = deps["log"]
@@ -1029,15 +1386,19 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
     base_fp = {k: v for k, v in base.model_dump().items() if k not in ("prompt", "out_name", "seed", "batch_count",
                                                                         "batch_seed_mode", "shots", "ref_items",
                                                                         "first_frame", "last_frame", "refmods")}
-    latent_on = str(getattr(base, "latent_upscaler", "off") or "off").lower() not in ("", "off", "none")
+
+    if isinstance(seq.get("redo"), dict):
+        return _run_redo(req, base, seq, segs, manifest, man_p, cfg, doc, deps, prog)
+    held = {str(k) for k in (seq.get("keep_keys") or [])}  # versions other storyboard routes show stay, however old
+    anchor_on = bool(seq.get("anchor"))
 
     results: list[dict[str, Any]] = []
     total_n = len(segs)
     # Every seam has one direction. The seam between i and i+1 is ↓ (i+1 continues i: segs[i+1].continue_prev) or
     # ↑ (i is a Before of i+1: segs[i].continue_next) or a hard cut. A segment with both seams pointing at it is a
     # Bridge (opens on i-1's ending, ends on i+1's opening). A segment is made once every segment it hangs on is.
-    heads = [bool(s.get("continue_prev")) and i > 0 for i, s in enumerate(segs)]
-    tails = [bool(s.get("continue_next")) and i + 1 < total_n for i, s in enumerate(segs)]
+    # The last segment can also end on the first one's opening (闭环), so the film plays round without a jump.
+    heads, tails = seam_plan(segs)
     order = seq_order(segs)
     done: dict[int, tuple[Path, str, str, int]] = {}  # index -> (raw, version key, segment id, version number)
     body_of: dict[int, Path] = {}
@@ -1049,11 +1410,12 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
         stype = str(seg.get("type") or "t2v").lower()
         seconds = max(0.5, float(seg.get("seconds") or 5.0))
         hsrc = done.get(idx - 1) if heads[idx] else None
-        tsrc = done.get(idx + 1) if tails[idx] else None
+        tno = (tails[idx] or 0) + 1  # number of the segment this one ends on
+        tsrc = done.get(tails[idx]) if tails[idx] is not None else None
         if heads[idx] and hsrc is None:
             raise RuntimeError(f"第 {no} 段要承接上一段，但上一段没有成片（没跑也没有缓存）。请先跑上一段，或关掉本段的「承接上段」。")
-        if tails[idx] and tsrc is None:
-            raise RuntimeError(f"第 {no} 段要倒接第 {no + 1} 段，但第 {no + 1} 段没有成片。请先跑第 {no + 1} 段，或关掉倒接。")
+        if tails[idx] is not None and tsrc is None:
+            raise RuntimeError(f"第 {no} 段要倒接第 {tno} 段，但第 {tno} 段没有成片。请先跑第 {tno} 段，或关掉倒接。")
         ch = snap_ctx(seg.get("ctx") or 22) if hsrc else 0
         ct = snap_ctx(seg.get("ctx_next") or 22) if tsrc else 0
         cont = bool(hsrc or tsrc)
@@ -1073,22 +1435,8 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
         if amode == "lock" and not (apath and Path(apath).is_file()):
             raise RuntimeError(f"第 {no} 段选了锁定音频驱动，但音频文件不存在：{apath or '未选择'}")
 
-        # resolved refs (ordered: images / videos / audios keep their own numbering)
-        ref_items: list[str] = []
-        ref_fp: list[Any] = []
-        for r in seg.get("refs") or []:
-            kind = str(r.get("kind") or "image")
-            path = str(r.get("path") or "").strip()
-            if not path:
-                continue
-            if not Path(path).is_file():
-                raise RuntimeError(f"第 {no} 段素材不存在：{path}")
-            if kind == "image":
-                size = str(r.get("size") or "match").strip() or "match"
-                ref_items.append(f"{path}:{size}")
-            else:
-                ref_items.append(trim_media(ffmpeg, path, r.get("start"), r.get("end"), kind, media_dir))
-            ref_fp.append([kind, path, _file_stamp(path), r.get("start"), r.get("end"), r.get("size")])
+        ref_items, ref_fp = _seg_refs(ffmpeg, seg, no, media_dir)
+        anchor = done.get(0) if anchor_on and cont and idx > 0 else None
 
         new_frames = to_frames(seconds)
         # continued: smallest 17k+5 grid size that holds the locked frames + all requested new frames
@@ -1101,7 +1449,15 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
         }
         if cont and cont_lora:  # only then, so earlier takes keep their fingerprint
             fp_src["cont_lora"] = cont_lora
+        if anchor:
+            fp_src["anchor"] = anchor[1]
         fp = fingerprint(fp_src)
+        clip_made = False
+        if stype == "clip":  # an imported clip: nothing to render, only its version to have ready
+            ct_take, clip_made = ensure_clip_take(ffmpeg, ffprobe, proj_dir, manifest, seg, no,
+                                                  _final_size(base, deps["resolve_video_size"]), held)
+            manifest[sid]["active"] = ct_take["key"]
+            fp, total = ct_take["fp"], int(ct_take["frames"])
         takes, active_key = seg_takes(manifest.get(sid) or {})
         takes = [t for t in takes if Path(str(t.get("raw") or "")).is_file()]
         active_t = next((t for t in takes if t["key"] == active_key), takes[-1] if takes else None)
@@ -1114,14 +1470,16 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
         cached = active_t or {}
         raw_p = Path(cached.get("raw") or "")
         hit = cached.get("fp") == fp and raw_p.is_file() and not reroll
-        run_it = bool(seg.get("run", True))
+        run_it = bool(seg.get("run", True)) and stype != "clip"
         if not run_it and not raw_p.is_file():  # noqa: E501 (no version at all)
             log(f"[多段] 第 {no}/{total_n} 段未勾选运行，也没有缓存，跳过（不进成片）")
             prog.seg(sid, "skipped")
             results.append({"id": sid, "index": idx, "status": "skipped"})
             continue
         if (hit and not seg.get("force")) or not run_it:
-            if not hit:
+            if stype == "clip":
+                log(f"[多段] 第 {no}/{total_n} 段是导入的视频，{'已转成工程的尺寸和帧率' if clip_made else '直接用'}")
+            elif not hit:
                 log(f"[多段] 第 {no}/{total_n} 段未勾选运行，沿用旧缓存（参数已改，未重跑）")
             else:
                 log(f"[多段] 第 {no}/{total_n} 段参数没变，直接用缓存")
@@ -1147,7 +1505,7 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
             }
             if "refmods" in seg:
                 upd["refmods"] = list(seg.get("refmods") or [])
-            for k in ("lora", "lora_strength", "lora_mode", "extra_loras", "sampler", "steps", "cfg", "knots", "shift", "seed"):
+            for k in _OV_KEYS:
                 if k in ov and ov[k] not in (None, ""):
                     upd[k] = ov[k]
             if cont and cont_lora:
@@ -1157,6 +1515,8 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
             first = str(seg.get("first_frame") or "").strip()
             last = str(seg.get("last_frame") or "").strip()
             inj: dict[str, Any] = {"drop": ["--window-frames", "--window-overlap", "--window-rope", "--window-blend"]}
+            if anchor:  # last, so the numbers of the segment's own references stay
+                ref_items = [*ref_items, f"{anchor_picture(ffmpeg, anchor[0], anchor[1], proj_dir / 'work')}:match"]
             if stype == "r2v":
                 upd["video_submode"] = "multiref"
                 upd["ref_items"] = ref_items
@@ -1175,17 +1535,8 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
                 upd["upscaler"] = "off"
                 upd["latent_upscaler"] = "off"
             if cont:
-                # tela < 0.5.26 refuses the overlap audio lock with the latent upscaler (#460); 0.5.26 accepts it, but
-                # with --canvas/--mask only in a two-stage mode (split or refine), so upscale_only still skips it
-                lu_mode = str(upd.get("latent_upscaler_mode") or getattr(base, "latent_upscaler_mode", "split") or "split")
-                lu_name = str(upd.get("latent_upscaler") or getattr(base, "latent_upscaler", "") or "").lower()
-                if latent_on and str(seg.get("upscale") or "inherit") != "off" and (
-                        not deps.get("latent_audio_window") or (lu_mode == "upscale_only" and lu_name != "same_size")):
-                    upd["latent_upscaler"] = "off"
-                    upd["aspect"] = "custom"
-                    upd["size"] = _final_size(base, deps["resolve_video_size"])
-                    why = ("潜空间二采的「只放大不重采」不能用在承接段" if deps.get("latent_audio_window")
-                           else "tela 还不允许潜空间二采和承接段的声音锁定同时用（tela#460）")
+                why = _latent_guard(upd, base, seg, deps)
+                if why:
                     log(f"[多段] 第 {no} 段承接：{why}，本段直接用 {upd['size']} 出片")
                 canvas = proj_dir / "work" / f"canvas_{no:02d}_{fp[:8]}.mp4"
                 build_canvas_span(
@@ -1221,47 +1572,25 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
             seg_req = base.model_copy(update={k: v for k, v in {**upd, "seg_inject": inj}.items() if k in fields})
             tag = "不承接"
             if bridge:
-                tag = f"过渡段：开头接第 {no - 1} 段 {ch} 帧，结尾接第 {no + 1} 段 {ct} 帧"
+                tag = f"过渡段：开头接第 {no - 1} 段 {ch} 帧，结尾接第 {tno} 段 {ct} 帧"
             elif cont:
-                tag = f"倒接第 {no + 1} 段开头 {ct} 帧" if bwd else f"承接上段 {ch} 帧"
+                tag = f"倒接第 {tno} 段开头 {ct} 帧" if bwd else f"承接上段 {ch} 帧"
             log(f"[多段] ▶ 第 {no}/{total_n} 段 · {stype} · {seconds:g} 秒 → {total} 帧 · {tag} · 声音={amode}")
             res = worker(seg_req, cfg, doc)
-            tmp_raw = Path(res["path"])
-            out_raw = proj_dir / tmp_raw.name
-            shutil.move(str(tmp_raw), str(out_raw))
-            tmp_meta = tmp_raw.with_suffix(".meta.json")
-            if tmp_meta.is_file():
-                shutil.move(str(tmp_meta), str(out_raw.with_suffix(".meta.json")))
-            try:
-                tmp_raw.parent.rmdir()
-                tmp_raw.parent.parent.rmdir()
-            except OSError:
-                pass
+            out_raw = _keep_render(res, proj_dir)
             status = "rendered"
             prog.seg(sid, "rendered")
             # every render is kept as its own version; the new one goes on the main line
-            keys = {t["key"] for t in takes}
-            new_key = fp if fp not in keys else f"{fp}#{len(takes) + 1}"
-            while new_key in keys:
-                new_key += "+"
-            cached = {"key": new_key, "fp": fp, "raw": str(out_raw), "at": int(time.time()),
-                      "no": max((int(t.get("no") or 0) for t in takes), default=0) + 1,
+            info = probe(ffprobe, out_raw)
+            cached = {"fp": fp, "raw": str(out_raw), "size": [int(info["width"]), int(info["height"])],
                       "srcs": srcs, "prev_sid": srcs[0]["sid"] if srcs else "", "prev_no": srcs[0]["no"] if srcs else 0,
                       "seed": upd.get("seed", getattr(base, "seed", None)), "reroll": reroll,
                       "prev_key": srcs[0]["key"] if srcs else "", "ui_snap": seg.get("ui_snap")}
-            takes.append(cached)
-            # versions other storyboard routes show stay, however old they are
-            held = {str(k) for k in (seq.get("keep_keys") or [])} | {new_key}
-            while len(takes) > MAX_TAKES:
-                old = next((t for t in takes if t["key"] not in held), None)
-                if old is None:
-                    break
-                takes.remove(old)
-                _drop_take_files(old)
+            _add_take(takes, cached, held)
         # ---- body = drop the locked frames at either end (+ optional exact length)
         body_p = out_raw.with_name(out_raw.stem + "_body.mp4")
-        need_start = idx > 0 and tails[idx - 1]
-        span0 = body_span(int(cached.get("frames") or total), ch, ct, int(round(seconds * FPS)), keep_tail,
+        need_start = idx in tails
+        span0 = body_span(int(cached.get("frames") or total), ch, ct, total if stype == "clip" else int(round(seconds * FPS)), keep_tail,
                           need_start=need_start, need_end=idx + 1 < total_n and heads[idx + 1])
         locks = [bool(ch > 0 or need_start), bool(ct > 0)]  # ends pinned to a neighbour's frames: no in/out point there
         start_f, end_f = trim_span(span0, cached, lock_start=locks[0], lock_end=locks[1])
@@ -1289,7 +1618,7 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
             if not src_clip.is_file():
                 src_clip.parent.mkdir(parents=True, exist_ok=True)
                 trim_clip(ffmpeg, out_raw, src_clip, 0, None, end_frame=cut_out)
-        done[idx] = (src_clip, cached["key"], sid, int(cached.get("no") or 0), cut_out)
+        done[idx] = (src_clip, src_key(cached), sid, int(cached.get("no") or 0), cut_out)
         results.append({"id": sid, "index": idx, "status": status, "raw": str(out_raw), "body": str(body_p),
                         "raw_url": deps["outputs_url"](out_raw), "body_url": deps["outputs_url"](body_p)})
 
@@ -1303,7 +1632,7 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
             raise RuntimeError(f"多段：第 {a}–{b} 段里没有任何一段有成片")
     bodies = [body_of[i] for i in film]
     # a seam is continuous when the two neighbours are joined either way (↓ or ↑)
-    body_conts = [k > 0 and film[k - 1] == i - 1 and (heads[i] or tails[i - 1]) for k, i in enumerate(film)]
+    body_conts = [k > 0 and film[k - 1] == i - 1 and (heads[i] or tails[i - 1] == i) for k, i in enumerate(film)]
     if not bodies:
         raise RuntimeError("多段：没有任何一段有成片")
     name = safe_id(seq.get("project_name") or pid)
@@ -1530,6 +1859,7 @@ def export_pack(ui: dict[str, Any], out_dir: Path) -> dict[str, Any]:
         put_list(s.get("assets"), folder)
         put(s.get("first"), folder, "first_frame")
         put(s.get("last"), folder, "last_frame")
+        put(s.get("clip"), folder, "clip")
         for k in ("out", "lastSig", "aiPrev", "_runSaved"):
             s.pop(k, None)
         if str(s.get("prompt") or "").strip():
@@ -1609,4 +1939,5 @@ def import_pack(zip_path: Path, store: Callable[[str, bytes], dict[str, Any]]) -
                 take(a)
             take(s.get("first"))
             take(s.get("last"))
+            take(s.get("clip"))
     return {"ui": ui, "files": len(stored), "missing": missing + list(meta.get("missing") or [])}

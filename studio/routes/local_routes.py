@@ -91,6 +91,8 @@ def api_seq_status(project_id: str = "") -> dict[str, Any]:
             for t in _segs.seg_takes(e)[0]:
                 if Path(str(t.get("raw") or "")).is_file():
                     alive[t["key"]] = (sid, int(t.get("no") or 0))
+                    if t.get("like"):  # stands in for the version it was made from, also when that one is deleted
+                        alive.setdefault(str(t["like"]), (sid, int(t.get("no") or 0)))
     for sid, e in data.items():
         if not isinstance(e, dict):
             continue
@@ -117,6 +119,7 @@ def api_seq_status(project_id: str = "") -> dict[str, Any]:
                        "prev_gone": bool(pk) and src is None, "raw_url": outputs_url(tr, out_dir),
                        "frames": t.get("frames", 0), "span0": t.get("span0"), "span": t.get("span"),  # 出入点
                        "in_f": t.get("in_f"), "out_f": t.get("out_f"), "locks": t.get("locks"),
+                       "like": t.get("like"), "clip": bool(t.get("clip")), "redo": t.get("redo"), "size": t.get("size"),
                        "body_url": outputs_url(tb, out_dir) if tb.is_file() else ""})
         out.append({
             "id": sid, "ctx": e.get("ctx", 0), "frames": e.get("frames", 0), "mtime": int(raw.stat().st_mtime),
@@ -186,6 +189,86 @@ def api_seq_poster(project_id: str, seg_id: str, key: str) -> FileResponse:
     if p is None:
         raise HTTPException(status_code=404, detail="没有封面")
     return FileResponse(p, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
+
+
+class SeqClipReq(BaseModel):  # 多段 — an imported video as a card of its own
+    project_id: str
+    seg: dict[str, Any]
+    no: int = 1
+    size: str = ""
+
+
+@router.post("/api/seq/clip")
+def api_seq_clip(body: SeqClipReq) -> dict[str, Any]:
+    from studio import segments as _segs
+    from studio.core.hardware_doctor import find_tool
+    if _tasks().running:
+        raise HTTPException(status_code=409, detail="正在出片，等这次跑完再导入视频")
+    proj = _out_dir() / _segs.SEQ_SUBDIR / _segs.safe_id(body.project_id)
+    try:
+        t = _segs.import_clip(find_tool("ffmpeg"), find_tool("ffprobe"), proj, body.seg, body.no, body.size)
+    except (RuntimeError, ValueError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"ok": True, "key": t["key"], "frames": t["frames"], "size": t["size"]}
+
+
+class SeqProjectReq(BaseModel):  # 多段 — 工程列表
+    ui: dict[str, Any]
+
+
+def _seq_root() -> Path:
+    from studio import segments as _segs
+    return _out_dir() / _segs.SEQ_SUBDIR
+
+
+@router.get("/api/seq/projects")
+def api_seq_projects() -> dict[str, Any]:
+    from studio import segments as _segs
+    return {"ok": True, "projects": _segs.list_projects(_seq_root())}
+
+
+@router.get("/api/seq/project")
+def api_seq_project(project_id: str) -> dict[str, Any]:
+    from studio import segments as _segs
+    try:
+        return {"ok": True, "ui": _segs.load_project(_seq_root(), project_id)}
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.post("/api/seq/project")
+def api_seq_project_save(body: SeqProjectReq) -> dict[str, Any]:
+    from studio import segments as _segs
+    try:
+        _segs.save_project(_seq_root(), body.ui)
+    except (ValueError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"ok": True}
+
+
+@router.delete("/api/seq/project")
+def api_seq_project_delete(project_id: str) -> dict[str, Any]:
+    from studio import segments as _segs
+    if _tasks().running:
+        raise HTTPException(status_code=409, detail="正在出片，等这次跑完再删工程")
+    try:
+        _segs.delete_project(_seq_root(), project_id)
+    except (ValueError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"ok": True}
+
+
+class SeqScriptReq(BaseModel):  # 多段 — 剧本拆段
+    script: str
+    count: int = 0  # 0 = the model decides
+    language: str = ""
+
+
+@router.post("/api/seq/script-split")
+def api_seq_script_split(body: SeqScriptReq) -> dict[str, Any]:
+    if not body.script.strip():
+        raise HTTPException(status_code=400, detail="请先把剧本或故事贴进来")
+    return {"ok": True, **_lx.seq_split_script(body.script.strip(), max(0, min(40, body.count)))}
 
 
 class SeqTakeTrimReq(BaseModel):  # 多段 — a version's in/out point (raw-clip frames; None clears)

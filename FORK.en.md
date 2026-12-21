@@ -42,7 +42,10 @@ Upstream license files and copyright notices are kept as they are. Every change 
 
 ### Multi-segment video (Pro mode → Video → Multi-segment)
 - Line up any number of segments in one project. Each segment can be text-to-video, first frame, first/last frame or multi-reference, with its own length, prompt, LoRAs (no limit), and seed.
-- **Storyboard tree**: the whole project as one tree. Branch from a segment's end or any frame; every route has its own number of segments, prompts, takes and in / out points, and shared segments are not rendered again. Play, switch, play through and export on the tree.
+- **Storyboard tree**: the whole project as one tree. Branch from a segment's end or any frame; every route has its own number of segments, prompts, takes and in / out points, and shared segments are not rendered again. Play, switch, play through and export on the tree. Lead a branch to a segment on any route, close the loop, search, mark favourites, or lay out all takes.
+- **Reshoot a moment / polish a clip**: redraw only the marked frames (the rest of the picture and the sound stay), or go over the whole clip at low strength; saved as a new take.
+- **First-segment anchor**: one frame of segment 1 as a reference for every continued segment, for less drift in long chains.
+- **Import a video, split a script, switch project**: continue from footage you already have; an LLM turns a script into segment cards; projects save themselves and open from a list.
 - **Remake with both ends locked**: lock the previous clip's end and the next one's opening and remake only the segment between them.
 - **Frame editor**: step through any take with D / F, set in / out with I / O.
 - **Play through and exact preview**: watch the segments back to back without exporting; the exact preview equals the export and can be saved as the film.

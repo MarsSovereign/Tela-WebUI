@@ -70,6 +70,7 @@
 
   function create(ctx) {
     const { H, FPS, fmtS } = ctx;
+    let query = '', hearts = false, cardsOn = false, join = '';   // search box, only 收藏, 卡片 view, card the join starts from
     const view = { x: 0, y: 0, z: 1, tag: '', at: '' };
     let on = false, sel = '', root = null, big = false, last = {}, hover = 0;
     try { on = localStorage.getItem(ON_KEY) === '1'; } catch (e) { /* private mode */ }
@@ -82,8 +83,10 @@
         root = host; last = {}; view.tag = view.at = '';
         const b = (act, label, tip) => `<button type="button" class="btn btn-sm" data-act="${act}" title="${tip}">${label}</button>`;
         host.innerHTML = `<div class="sqt-bar"><b>故事板树谱</b><select class="sq-mini sqt-routes" title="正在编辑的路线（蓝线）"></select>${b('rename', '改名', '给这条路线改名')}${b('delroute', '删除路线', '删掉这条路线；和别的路线共用的段不受影响')}
-          <span class="sq-grow"></span>${b('here', '看这条路线', '把正在编辑的路线放到画面里')}${b('fit', '看全部', '缩放到能看见所有卡片')}${b('out', '−', '缩小')}<span class="sq-sub mono sqt-z" data-i18n-skip></span>${b('in', '+', '放大')}${b('big', '铺满窗口', '故事板树谱铺满整个窗口（Esc 退出）')}</div>
+          <span class="sq-grow"></span><input class="sq-mini sqt-find" type="search" placeholder="搜提示词、段名" title="不匹配的卡片会变淡" />${b('hearts', '♡ 只看收藏', '只突出收藏过的版本')}${b('cards', '▦ 所有版本', '把每一段的所有版本平铺出来挑；再点一次回到树')}
+          ${b('here', '看这条路线', '把正在编辑的路线放到画面里')}${b('fit', '看全部', '缩放到能看见所有卡片')}${b('out', '−', '缩小')}<span class="sq-sub mono sqt-z" data-i18n-skip></span>${b('in', '+', '放大')}${b('big', '铺满窗口', '故事板树谱铺满整个窗口（Esc 退出）')}</div>
           <div class="sqt-view"><div class="sqt-world"><svg class="sqt-lines"></svg><div class="sqt-cards"></div></div></div>
+          <div class="sqt-grid hidden"></div>
           <div class="sqt-info"></div>`;
         bind();
       }
@@ -108,16 +111,23 @@
       const names = {};
       Object.entries(plan.ends).forEach(([rid, key]) => { (names[key] = names[key] || []).push(rid); });
       const live = ctx.live();
+      if (join && !line.has(join)) join = '';
+      root.classList.toggle('joining', !!join);
+      $('.sqt-view').classList.toggle('hidden', cardsOn); $('.sqt-grid').classList.toggle('hidden', !cardsOn);
+      ['here', 'fit', 'in', 'out'].forEach(a => { $(`[data-act=${a}]`).disabled = cardsOn; });
+      $('[data-act=hearts]').textContent = hearts ? '♥ 只看收藏' : '♡ 只看收藏'; $('[data-act=hearts]').classList.toggle('btn-blue', hearts);
+      $('[data-act=cards]').textContent = cardsOn ? '⑂ 回到树' : '▦ 所有版本';
       const cards = plan.nodes.map(n => {
         const act = onLine(n), rid = act ? cur : n.rid, r = route(rid), list = ctx.segsOf(r), i = list.findIndex(s => s.id === n.id), s = list[i];
         const t = ctx.routeTake(r, s), cnt = ctx.takesOf(s).length, sp = t?.span || t?.span0;
         const busy = live?.running && live.current === n.id && live.segs?.[n.id]?.state === 'running';
         const stale = act && t && ctx.chainStale(s, i);
         const pic = t ? `<img draggable="false" loading="lazy" alt="" src="/api/seq/poster?project_id=${encodeURIComponent(P.projectId)}&seg_id=${encodeURIComponent(n.id)}&key=${encodeURIComponent(t.key)}">` : `<div class="sqt-none">${busy ? '正在生成' : '还没出片'}</div>`;
-        return `<div class="sqt-card ${act ? 'on' : ''} ${t ? '' : 'ghost'} ${cnt > 1 ? 'pile' : ''} ${stale ? 'stale' : ''} ${act && n.id === sel ? 'sel' : ''}" data-key="${H(n.key)}" data-url="${H(t?.body_url ? t.body_url + (sp ? '?v=' + sp.join('-') : '') : '')}" style="left:${xOf(n)}px;top:${yOf(n)}px">
+        const dim = !matches(s) || (hearts && !(t && P.stars[t.key]));
+        return `<div class="sqt-card ${act ? 'on' : ''} ${dim ? 'dim' : ''} ${t ? '' : 'ghost'} ${cnt > 1 ? 'pile' : ''} ${stale ? 'stale' : ''} ${act && n.id === sel ? 'sel' : ''}" data-key="${H(n.key)}" data-url="${H(t?.body_url ? t.body_url + (sp ? '?v=' + sp.join('-') : '') : '')}" style="left:${xOf(n)}px;top:${yOf(n)}px">
           <div class="sqt-pic">${pic}${busy ? `<i class="sqt-prog" style="width:${Math.round(100 * ctx.hud())}%"></i>` : ''}</div>
-          <div class="sqt-l1"><b>第 ${i + 1} 段</b>${t ? `<span class="mono" data-i18n-skip>#${t.n}</span>` : ''}${cnt > 1 ? `<span class="sq-sub">共 ${cnt} 版</span>` : ''}<span class="sq-grow"></span><span class="sq-sub mono" data-i18n-skip>${fmtS(sp ? (sp[1] - sp[0]) / FPS : s.seconds)}s</span></div>
-          <div class="sqt-l2">${H((s.prompt || '').trim().slice(0, 60)) || '（还没写提示词）'}</div>
+          <div class="sqt-l1"><b>第 ${i + 1} 段</b>${t && P.stars[t.key] ? '<i class="sqt-heart">♥</i>' : ''}${ctx.loopOn(i, list) ? '<span title="结尾接回第 1 段的开头">⟳</span>' : ''}${t ? `<span class="mono" data-i18n-skip>#${t.n}</span>` : ''}${cnt > 1 ? `<span class="sq-sub">共 ${cnt} 版</span>` : ''}<span class="sq-grow"></span><span class="sq-sub mono" data-i18n-skip>${fmtS(sp ? (sp[1] - sp[0]) / FPS : s.seconds)}s</span></div>
+          <div class="sqt-l2">${s.name ? `<b data-i18n-skip>${H(s.name)}</b> ` : ''}${s.type === 'clip' ? '导入的视频' : H((s.prompt || '').trim().slice(0, 60)) || '（还没写提示词）'}</div>
           ${names[n.key] ? `<div class="sqt-names">${names[n.key].map(id => `<button type="button" class="${id === cur ? 'on' : ''}" data-route="${H(id)}" title="切到这条路线">${H(route(id).name)}</button>`).join('')}</div>` : ''}</div>`;
       });
       // the next card of the current route, not made yet
@@ -145,6 +155,7 @@
       put('.sqt-routes', P.routes.map(r => `<option value="${H(r.id)}" ${r.id === cur ? 'selected' : ''}>${H(r.name)}</option>`).join(''));
       $('.sqt-routes').value = cur;
       $('[data-act=delroute]').disabled = P.routes.length < 2 || !!live?.running;
+      if (cardsOn) grid();
       info(cl);
       // new project or new cards: show the whole tree again while it stays readable; another route: just bring it into view
       const tag = `${P.projectId}/${plan.nodes.map(n => n.key).sort().join()}`, at = tag + '/' + cur, r = box();
@@ -153,17 +164,34 @@
       view.tag = tag; view.at = at;
       move();
     }
+    const matches = s => { const q = query.trim().toLowerCase(); return !q || `${s.name || ''}\n${s.prompt || ''}\n${s.clip?.name || ''}`.toLowerCase().includes(q); };
+    /** 所有版本: every version of every card, larger, in the order of the tree. */
+    function grid() {
+      const P = ctx.project(), out = [];
+      plan.nodes.slice().sort((a, b) => a.row - b.row || a.col - b.col).forEach(n => {
+        const r = P.routes.find(x => x.id === (n.rid === P.rid || !ctx.segsOf(P.routes.find(x => x.id === P.rid)).some(s => s.id === n.id) ? n.rid : P.rid));
+        const list = ctx.segsOf(r), i = list.findIndex(s => s.id === n.id), s = list[i]; if (!s || n.key.includes('@')) return;
+        const main = ctx.routeTake(r, s), ts = ctx.takesOf(s).filter(t => !hearts || P.stars[t.key]); if (!matches(s) || !ts.length) return;
+        out.push(`<div class="sqt-gh"><b>第 ${i + 1} 段</b>${s.name ? ` <b data-i18n-skip>${H(s.name)}</b>` : ''} <span class="sq-sub">${H(r.name)}</span></div>`,
+          ...ts.map(t => `<div class="sqt-tile ${t === main ? 'main' : ''}" data-key="${H(n.key)}" data-take="${H(t.key)}" data-url="${H(t.body_url || '')}">
+            <div class="sqt-pic"><img draggable="false" loading="lazy" alt="" src="/api/seq/poster?project_id=${encodeURIComponent(P.projectId)}&seg_id=${encodeURIComponent(n.id)}&key=${encodeURIComponent(t.key)}"></div>
+            <div class="sqt-l1"><b class="mono" data-i18n-skip>#${t.n}</b>${t === main ? '<span class="sq-badge">主线</span>' : ''}<span class="sq-grow"></span><span class="sq-sub" data-i18n-skip>${ctx.fmtTime(t.at)}</span><button type="button" class="sqt-hb ${P.stars[t.key] ? 'on' : ''}" data-heart="${H(t.key)}" title="收藏 / 取消收藏">${P.stars[t.key] ? '♥' : '♡'}</button></div></div>`));
+      });
+      put('.sqt-grid', out.join('') || '<div class="sq-sub">没有符合条件的版本</div>');
+    }
     function put(q, html) { if (last[q] === html) return; last[q] = html; $(q).innerHTML = html; }
 
     function info(list) {
       const i = list.findIndex(s => s.id === sel), s = list[i];
+      if (join) return put('.sqt-info', `<div class="sqt-tip sqt-join">点一下要接上去的那一段：中间会加一段新的，结尾接上它的开头。点第 1 段就是首尾闭环。 <button type="button" class="btn btn-sm" data-act="joinStop">取消（Esc）</button></div>`);
       if (!s) return put('.sqt-info', '<div class="sq-sub sqt-tip">点一张卡看详情；点别的路线上的卡，会切到那条路线。双击逐帧看，鼠标停在卡上会播放。拖动空白处平移，滚轮缩放。</div>');
       const t = ctx.mainTake(s), b = (act, label, tip, cls) => `<button type="button" class="btn btn-sm ${cls || ''}" data-act="${act}" title="${tip}">${label}</button>`;
       const up = !!ctx.seamDir(i, list), down = i + 1 < list.length && !!ctx.seamDir(i + 1, list);
-      put('.sqt-info', `<div class="sq-row"><b>第 ${i + 1} 段</b><span class="sqt-st"></span><span class="sq-grow"></span>
+      put('.sqt-info', `<div class="sq-row"><b>第 ${i + 1} 段</b>${s.name ? `<b data-i18n-skip>${H(s.name)}</b>` : ''}<span class="sqt-st"></span><span class="sq-grow"></span>
           ${b('edit', '改这一段', '在左边打开这一段的提示词和设置')}
           ${t ? b('fork', '⑂ 从结尾分叉', '新开一条路线，从这一段的结尾接着拍别的；想从中间分叉就双击卡片，在逐帧窗口里选一帧') : ''}
-          ${t && (up || down) ? b('retake', up && down ? '两头锁住重做' : '锁住接缝重做', '新开一条路线重做这一段：和前后接着的画面锁住，前后的片都不动') : ''}
+          ${t ? b('join', '↪ 接到已有的段…', '从这一段的结尾，拍一段过去接上另一段的开头（任何路线上的都行），或者接回第 1 段变成循环') : ''}
+          ${t && s.type !== 'clip' && (up || down) ? b('retake', up && down ? '两头锁住重做' : '锁住接缝重做', '新开一条路线重做这一段：和前后接着的画面锁住，前后的片都不动') : ''}
           ${t ? b('play', '▶ 从头播到这里', '不导出，连着播放第 1 段到这一段') + b('export', '导出到这里', '把第 1 段到这一段拼成片') : ''}</div>
         <div class="sqt-prompt">${H((s.prompt || '').trim()) || '（还没写提示词）'}</div>${s.out ? ctx.outHtml(s, i) : ''}`);
       const st = $('.sqt-st'), html = ctx.statusChip(s);
@@ -210,6 +238,11 @@
     // ---- input
     async function pick(key) {
       const n = plan.nodes.find(x => x.key === key); if (!n) return false;
+      if (join) {
+        const from = join, P0 = ctx.project(), onCur = ctx.segsOf(P0.routes.find(r => r.id === P0.rid)).some(s => s.id === n.id) && (!key.includes('@') || n.rid === P0.rid);
+        if (await ctx.api().joinTo(from, onCur ? P0.rid : n.rid, n.id)) join = '';
+        paint(); return false;
+      }
       const P = ctx.project(), has = r => ctx.segsOf(r).some(s => s.id === n.id);
       const here = has(P.routes.find(r => r.id === P.rid)) && (!n.key.includes('@') || n.rid === P.rid);
       const was = sel; sel = n.id;
@@ -218,7 +251,8 @@
     }
     function acts(a) {
       const api = ctx.api(), P = ctx.project();
-      ({ rename: () => api.renameRoute(P.rid), delroute: () => api.delRoute(P.rid), here: fitRoute, fit, in: () => zoom(1.25), out: () => zoom(0.8), big: () => setBig(!big),
+      ({ hearts: () => { hearts = !hearts; paint(); }, cards: () => { cardsOn = !cardsOn; paint(); if (!cardsOn) reveal(); }, join: () => { join = sel; paint(); }, joinStop: () => { join = ''; paint(); },
+        rename: () => api.renameRoute(P.rid), delroute: () => api.delRoute(P.rid), here: fitRoute, fit, in: () => zoom(1.25), out: () => zoom(0.8), big: () => setBig(!big),
         more: () => { api.addSeg(); sel = ctx.segsOf(P.routes.find(r => r.id === P.rid)).slice(-1)[0].id; paint(); reveal(); },
         edit: () => { if (big) setBig(false); api.editCard(sel); }, fork: () => { if (big) setBig(false); api.fork(sel, null); }, retake: () => { if (big) setBig(false); api.retake(sel); },
         play: () => api.playFilm([0, ctx.segsOf(P.routes.find(r => r.id === P.rid)).findIndex(s => s.id === sel)]), export: () => api.exportTo(sel) })[a]?.();
@@ -242,28 +276,37 @@
         if (dragged) return;
         const rt = e.target.closest('[data-route]'); if (rt) return void ctx.api().goRoute(rt.dataset.route);
         const a = e.target.closest('[data-act]'); if (a) return acts(a.dataset.act);
-        const c = e.target.closest('.sqt-card'); if (c) pick(c.dataset.key);
+        const h = e.target.closest('[data-heart]'); if (h) return ctx.api().star(h.dataset.heart);
+        const c = e.target.closest('.sqt-card, .sqt-tile'); if (c) pick(c.dataset.key);
       });
+      $('.sqt-find').addEventListener('input', e => { query = e.target.value; paint(); });
+      const gridEl = $('.sqt-grid');
+      gridEl.addEventListener('pointerover', hoverIn); gridEl.addEventListener('pointerout', hoverOut);
       root.addEventListener('dblclick', async e => {
-        const c = e.target.closest('.sqt-card[data-key]'); if (!c || e.target.closest('[data-route]')) return;
+        const c = e.target.closest('.sqt-card[data-key], .sqt-tile'); if (!c || join || e.target.closest('[data-route],[data-heart]')) return;
         if (!(await pick(c.dataset.key))) return;
         const s = ctx.segsOf(ctx.project().routes.find(r => r.id === ctx.project().rid)).find(x => x.id === sel), t = s && ctx.mainTake(s);
-        if (t) ctx.api().editTake(s.id, t.key); else ctx.api().editCard(sel);
+        if (t) ctx.api().editTake(s.id, c.dataset.take || t.key); else ctx.api().editCard(sel);
       });
       $('.sqt-routes').addEventListener('change', async e => { if (!(await ctx.api().goRoute(e.target.value))) paint(); });
-      v.addEventListener('pointerover', e => {
-        const c = e.target.closest('.sqt-card'); if (!c || c.contains(e.relatedTarget) || !c.dataset.url || drag) return;
+      v.addEventListener('pointerover', hoverIn);
+      function hoverIn(e) {
+        const c = e.target.closest('.sqt-card, .sqt-tile'); if (!c || c.contains(e.relatedTarget) || !c.dataset.url || drag) return;
         stopHover();
         hover = setTimeout(() => {
           if (!c.isConnected) return;
           const m = document.createElement('video'); m.muted = m.loop = m.playsInline = true; m.src = c.dataset.url;
           m.addEventListener('playing', () => m.classList.add('on')); c.querySelector('.sqt-pic').appendChild(m); m.play().catch(() => {});
         }, 250);
-      });
-      v.addEventListener('pointerout', e => { const c = e.target.closest('.sqt-card'); if (c && !c.contains(e.relatedTarget)) stopHover(); });
+      }
+      function hoverOut(e) { const c = e.target.closest('.sqt-card, .sqt-tile'); if (c && !c.contains(e.relatedTarget)) stopHover(); }
+      v.addEventListener('pointerout', hoverOut);
       // a poster that cannot be made leaves the plain card
       v.addEventListener('error', e => { if (e.target.tagName === 'IMG') e.target.style.visibility = 'hidden'; }, true);
     }
+    document.addEventListener('keydown', e => {
+      if (join && on && e.key === 'Escape' && !document.querySelector('.sq-modal')) { e.stopImmediatePropagation(); join = ''; paint(); }
+    });
     document.addEventListener('keydown', e => { if (big && e.key === 'Escape' && !document.querySelector('.sq-modal')) setBig(false); });
     window.addEventListener('resize', () => { if (root && plan && on) move(); });
     return {

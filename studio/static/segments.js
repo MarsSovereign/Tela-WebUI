@@ -32,7 +32,7 @@
       cont: { on: true, ctx: 22, mode: 'guide', redraw: 0.1 },
       first: null, last: null, assets: [], pubTrim: {}, tagMap: {},
       audio: { mode: 'generate', src: '', start: 0 },
-      refmods: [], ov: {}, upscaleOff: false, collapsed: false, advOpen: false, lastSig: '',
+      refmods: [], ov: {}, upscaleOff: false, collapsed: false, advOpen: false, lastSig: '', name: '',
     }, over || {});
   }
   function defaultProject() {
@@ -58,6 +58,7 @@
     if (!rs.some(r => r.id === P.rid)) { P.rid = uid(); rs.unshift({ id: P.rid, name: '主线' }); }
     rs.forEach(r => { if (r.id === P.rid) delete r.segs; else r.segs = r.segs.map(s => newSeg(s)); });
     P.routes = rs;
+    P.stars = P.stars && typeof P.stars === 'object' ? P.stars : {};
   }
   let saveT = 0;
   const aiBusy = {};
@@ -65,7 +66,27 @@
   function save() {
     clearTimeout(saveT);
     saveT = setTimeout(() => { try { localStorage.setItem(LS_KEY, JSON.stringify(P)); } catch (e) { /* quota */ } }, 300);
+    clearTimeout(diskT); diskT = setTimeout(saveDisk, 2000);
     if (typeof schedulePreview === 'function') schedulePreview();
+  }
+
+  /** 工程列表: the project also lives on disk (outputs/seq_projects/<id>/project.json), so opening another one loses nothing. */
+  let diskT = 0;
+  const worthKeeping = () => P.segs.length > 1 || P.routes.length > 1 || P.pub.assets.length > 0 || P.segs.some(s => s.out || s.clip || (s.prompt || '').trim());
+  async function saveDisk() {
+    clearTimeout(diskT);
+    if (!worthKeeping()) return true;
+    const ui = clone(P);
+    [...ui.segs, ...ui.routes.flatMap(r => r.segs || [])].forEach(s => { delete s.out; delete s._runSaved; });
+    try { await apiJson('/api/seq/project', { method: 'POST', body: JSON.stringify({ ui }) }); return true; } catch (e) { return false; }
+  }
+  /** Put another project on the page; the one that was open is on disk first. */
+  async function openProject(d) {
+    if (!(await saveDisk()) && !confirm('当前工程没能存盘，继续的话它可能会丢。要继续吗？')) return false;
+    hidePop(); Object.keys(viewTake).forEach(k => delete viewTake[k]);
+    outs = {}; live = null; film = null;
+    setProject(d); save(); render(); await refreshStatus(); await ensureClips();
+    return true;
   }
 
   // ------------------------------------------------------------------ numbering (F3/F4/F8)
@@ -102,6 +123,7 @@
     if (cont && prev && prev.prompt.trim()) ctx.push(`本段紧接上一段，开头画面就是上一段的结尾，动作和声音要顺着接下去。上一段：${prev.prompt.trim().slice(0, 400)}`);  // i18n: data (sent to the prompt LLM, not shown)
     if (cont && bwd) ctx.push('本段是夹在两段之间的过渡段：开头画面是上一段的结尾，结尾画面必须变成下一段的开头。只写从前一个状态走到后一个状态的动作；如果两个状态差不多，就写一个小动作再回到同一状态。不要引入新场景、新物体、新人物，不要换镜头。');  // i18n: data (sent to the prompt LLM, not shown)
     if (bwd) ctx.push(`本段是下一段之前发生的事：本段的最后画面会被直接换成下一段的开头，所以结尾的人物位置、动作、景别和镜头角度都要自然地走到下一段开头的样子（写清楚最后一两秒怎么过渡过去，不要在结尾换镜头）。${nextSeg?.prompt?.trim() ? '下一段：' + nextSeg.prompt.trim().slice(0, 400) : ''}`);  // i18n: data (sent to the prompt LLM, not shown)
+    if (loopOn(i)) ctx.push(`本段是整片的最后一段，结尾必须回到第一段的开场画面，让整片首尾相连循环播放。第一段：${(P.segs[0].prompt || '').trim().slice(0, 400)}`);  // i18n: data (sent to the prompt LLM, not shown)
     if (s.audio.mode === 'lock') ctx.push('本段的声音已经由程序直接锁定（对白或歌曲已经定好），它不是参考素材：不要用 <Audio n> 之类的标签指代它，不要写 audio reuse / fully_copy 之类的音频说明，也不要编写台词或歌词内容，只写人物的口型、表情和动作跟着正在播放的声音走');  // i18n: data (sent to the prompt LLM, not shown)
     else if (s.audio.mode === 'mute') ctx.push('本段静音，不要写台词、对白、音效和音乐');  // i18n: data (sent to the prompt LLM, not shown)
     if (ctx.length) notes = [notes, ...ctx.map(t => `（${t}）`)].filter(Boolean).join('\n');
@@ -110,7 +132,7 @@
     const write = (mode, images, role, label) => ({ url: '/api/ai-write-prompt', label,
       body: { mode, images, frame_role: role || '', other_refs: role ? [] : others, user_text: notes, seconds: sec, window_beats: 1 } });
     if (s.type === 'i2v' && firstOk) return write('video_standard', [s.first.path], '', '首帧图');
-    if (s.type === 'fl2v') {
+    if (s.type === 'fl2v' && !loopOn(i)) {
       if (firstOk && s.last?.path && !bwd) return write('video_fl2va', [s.first.path, s.last.path], '', '首帧 + 尾帧');
       if (s.last?.path && !bwd) return write('video_fl2va', [s.last.path], 'last', '尾帧图');
       if (firstOk) return write('video_fl2va', [s.first.path], 'first', '首帧图');
@@ -203,8 +225,15 @@
   function seamDir(i, L = P.segs) {
     const s = L[i];
     if (!(i > 0 && s && P.contEnabled && s.cont.on)) return '';
-    return s.cont.dir === 'back' ? 'back' : 'fwd';
+    const back = s.cont.dir === 'back';
+    if ((back ? L[i - 1] : s).type === 'clip') return '';   // an imported clip hangs on nothing
+    return back ? 'back' : 'fwd';
   }
+  /** Card i closes the circle: it is the last one and ends on the first card's opening. */
+  const loopOn = (i, L = P.segs) => !!(P.contEnabled && i > 0 && i === L.length - 1 && L[i].loop?.on && L[i].type !== 'clip');
+  const loopCtx = s => Number(s.loop?.ctx) || 22;
+  /** Frames at the end of card i that belong to the card it ends on (the next one, or the first one of a circle). */
+  const tailCtx = (i, L = P.segs) => (contBack(i, L) ? Number(L[i + 1].cont.ctx) || 22 : loopOn(i, L) ? loopCtx(L[i]) : 0);
   const contFwd = (i, L = P.segs) => seamDir(i, L) === 'fwd';
   const contBack = (i, L = P.segs) => i + 1 < L.length && seamDir(i + 1, L) === 'back';
   /** Cards that must be re-made when card i's main version changes (forward successors, Befores in front). */
@@ -212,6 +241,8 @@
     const out = [];
     for (let j = i + 1; j < P.segs.length && seamDir(j) === 'fwd'; j++) out.push(j);
     for (let j = i - 1; j >= 0 && seamDir(j + 1) === 'back'; j--) out.push(j);
+    const z = P.segs.length - 1;   // the card that closes the circle ends on the first one
+    if (i !== z && loopOn(z) && (i === 0 || out.includes(0)) && !out.includes(z)) out.push(z);
     return out;
   }
   function totalSeconds() {
@@ -233,6 +264,7 @@
         <span class="sq-grow"></span>
         <label class="sq-chk" title="关掉后所有段都硬切，不承接上一段"><input type="checkbox" ${P.contEnabled ? 'checked' : ''} onchange="SeqUI.set('contEnabled', this.checked)" /> 段间承接</label>
         <label class="sq-chk" title="连着承接的几段，颜色整体对齐这一串的第一段（防止越往后越亮、越艳），接缝处剩下的差距在前后各 1 秒内抹平。硬切的段不动。"><input type="checkbox" ${P.seamColor !== false ? 'checked' : ''} onchange="SeqUI.set('seamColor', this.checked)" /> 接缝调色</label>
+        <label class="sq-chk" title="把第 1 段的一帧画面当参考图，加给每个续写段（排在这一段自己的参考图后面），防止越往后越走样。所有段都在同一个场景时再开；中间换了场景或人物就别开。开关后续写段要重跑"><input type="checkbox" ${P.anchor ? 'checked' : ''} onchange="SeqUI.set('anchor', this.checked)" /> 首段锚点</label>
         <label class="sq-chk" title="一般不用开：承接的接缝动作本来就连着，补帧会重画前后各 2 帧，画面会变糊，看着像顿了一下。只在接缝处动作明显突跳时再试（需要 ComfyUI 的 RIFE）。"><input type="checkbox" ${!!P.seamRife ? 'checked' : ''} onchange="SeqUI.set('seamRife', this.checked)" /> 接缝补帧</label>
         <label class="sq-chk" title="勾选：承接段多出来的尾巴也保留（成片稍长）；不勾：每段严格按设定秒数裁剪"><input type="checkbox" ${P.keepTail ? 'checked' : ''} onchange="SeqUI.set('keepTail', this.checked)" /> 保留尾帧</label>
         <button type="button" class="btn btn-sm btn-blue" onclick="SeqUI.playFilm()" title="不导出，直接连着播放各段的主线版本；可以选范围、单独试看接缝">▶ 串播</button>
@@ -241,10 +273,13 @@
       </div>
       <div class="sq-live-slot">${liveBar()}</div>
       ${pubHtml()}
-      <div class="sq-list">${segsHtml}</div>
+      <div class="sq-list">${segsHtml}${loopHtml()}</div>
       <div class="sq-foot">
         <button type="button" class="btn btn-sm btn-blue" onclick="SeqUI.addSeg()">+ 添加一段</button>
         <button type="button" class="btn btn-sm" onclick="SeqUI.addBefore()" title="在第 1 段前面加一段：新段的结尾接上第 1 段的开头（倒着往前补剧情）">+ 往前加一段</button>
+        <button type="button" class="btn btn-sm" onclick="SeqUI.addClip()" title="把现成的视频放进来当一段：后面可以续写，前面也可以倒接上来">+ 导入视频</button>
+        <button type="button" class="btn btn-sm" onclick="SeqUI.addLoop()" title="加一段把最后一段接回第 1 段，整片首尾相连，可以无限循环播放">${loopOn(P.segs.length - 1) ? '取消闭环' : '⟳ 首尾闭环'}</button>
+        <button type="button" class="btn btn-sm" onclick="SeqUI.openScript()" title="贴一段剧本或故事，用设置好的大模型拆成一段段的提示词">📜 剧本拆段</button>
         <span class="sq-hint">生成只跑勾选「运行」的段（参数没变直接用缓存），每段单独出片，不拼接；满意后点「导出整片」把各段的主线版本拼成整片。</span>
       </div>`;
     // long LoRA lists: same in-list search as the main LoRA dropdowns
@@ -313,6 +348,8 @@
     const on = P.contEnabled && s.cont.on;
     const ins = `<button type="button" class="sq-seam-btn sq-ins" onclick="SeqUI.insertBridge('${s.id}')" title="在第 ${i} 段和第 ${i + 1} 段中间插一段过渡：开头接第 ${i} 段的结尾，结尾接第 ${i + 1} 段的开头">⊕ 插入过渡段</button>`;
     if (!P.contEnabled) return `<div class="sq-seam off"><span>✂ 硬切（段间承接总开关已关）</span>${ins}</div>`;
+    const clipUp = (s.cont.dir === 'back' ? P.segs[i - 1] : s).type === 'clip';
+    if (on && clipUp) return `<div class="sq-seam off"><span>✂ 硬切（导入的视频不会重画，接不了别的段）</span>${ins}</div>`;
     if (!on) return `<div class="sq-seam off"><button type="button" class="sq-seam-btn" onclick="SeqUI.cont('${s.id}','on',true)" title="点一下改成承接上一段">✂ 硬切 · 不承接上段</button>${ins}</div>`;
     const back = s.cont.dir === 'back';
     return `<div class="sq-seam ${back ? 'back' : ''}">
@@ -330,6 +367,14 @@
       <span class="sq-sub">声音也一起接上</span>
       ${ins}
     </div>`;
+  }
+
+  /** The seam from the last card back to the first one. */
+  function loopHtml() {
+    const z = P.segs.length - 1, s = P.segs[z];
+    if (!loopOn(z)) return '';
+    return `<div class="sq-seam back"><button type="button" class="sq-seam-btn on" onclick="SeqUI.loop('${s.id}','on',false)" title="点一下取消闭环">⟳ 闭环：第 ${z + 1} 段的结尾 → 第 1 段的开头</button>
+      <select class="sq-mini" title="锁住第 1 段开头几帧放在这一段结尾（越多越连贯，但新内容越少）" onchange="SeqUI.loop('${s.id}','ctx',+this.value)">${CTX.map(n => `<option value="${n}" ${loopCtx(s) === n ? 'selected' : ''}>${n} 帧 · ${fmtS(n / FPS)}s</option>`).join('')}</select></div>`;
   }
 
   function frameSlot(seg, which, label, disabledText) {
@@ -423,20 +468,27 @@
     const head = `
       <div class="sq-card-h">
         <span class="sq-drag" draggable="true" ondragstart="SeqUI.dragStart(event,'${s.id}')" title="拖动排序">⋮⋮</span>
-        <b>第 ${n} 段</b>
-        ${cont && bwd ? `<span class="sq-badge" title="开头接第 ${n - 1} 段的结尾，结尾接第 ${n + 1} 段的开头；那两段都出片后才出这一段">过渡段</span>` : ''}
+        <b>第 ${n} 段</b><input class="sq-segname" value="${H(s.name || '')}" placeholder="起个名" maxlength="40" title="给这一段起个名字，树上也会显示（不影响出片）" onchange="SeqUI.nameSeg('${s.id}',this.value)" />
+        ${loopOn(i) ? '<span class="sq-badge" title="结尾接第 1 段的开头，整片可以循环播放">闭环</span>' : ''}${cont && bwd ? `<span class="sq-badge" title="开头接第 ${n - 1} 段的结尾，结尾接第 ${n + 1} 段的开头；那两段都出片后才出这一段">过渡段</span>` : ''}
         ${statusChip(s)}
         <span class="sq-grow"></span>
-        <label class="sq-chk" title="勾选：这次生成会跑这一段（参数没变用缓存）"><input type="checkbox" ${s.run ? 'checked' : ''} onchange="SeqUI.seg('${s.id}','run',this.checked)" /> 运行</label>
-        <button type="button" class="sq-ico" title="只跑这一段（其它段用上次的成片拼接）" onclick="SeqUI.runOnly('${s.id}')">▶</button>
+        ${s.type === 'clip' ? '' : `<label class="sq-chk" title="勾选：这次生成会跑这一段（参数没变用缓存）"><input type="checkbox" ${s.run ? 'checked' : ''} onchange="SeqUI.seg('${s.id}','run',this.checked)" /> 运行</label>
+        <button type="button" class="sq-ico" title="只跑这一段（其它段用上次的成片拼接）" onclick="SeqUI.runOnly('${s.id}')">▶</button>`}
         <button type="button" class="sq-ico" title="复制这一段" onclick="SeqUI.dup('${s.id}')">⧉</button>
         <button type="button" class="sq-ico" title="删除这一段" onclick="SeqUI.del('${s.id}')">🗑</button>
         <button type="button" class="sq-ico" title="${s.collapsed ? '展开' : '折叠'}" onclick="SeqUI.seg('${s.id}','collapsed',${!s.collapsed})">${s.collapsed ? '▾' : '▴'}</button>
       </div>
-      <div class="sq-card-h2">
+      ${s.type === 'clip' ? '' : `<div class="sq-card-h2">
         <div class="seg sq-types">${TYPES.map(t => `<button type="button" class="seg-item ${s.type === t.v ? 'active' : ''}" title="${t.tip}" onclick="SeqUI.seg('${s.id}','type','${t.v}')">${t.label}</button>`).join('')}</div>
-        <label class="sq-sub" title="H3 帧数按 17k+5 对齐">时长 <input type="number" class="sq-num" min="1" max="30" step="0.5" value="${s.seconds}" onchange="SeqUI.seg('${s.id}','seconds',+this.value)" /> 秒 <span class="mono">→ ${fr} 帧${cont ? ` + 承接 ${s.cont.ctx}` : ''}${bwd ? ` + 倒接 ${nx.cont.ctx}` : ''}</span></label>
-      </div>`;
+        <label class="sq-sub" title="H3 帧数按 17k+5 对齐">时长 <input type="number" class="sq-num" min="1" max="30" step="0.5" value="${s.seconds}" onchange="SeqUI.seg('${s.id}','seconds',+this.value)" /> 秒 <span class="mono">→ ${fr} 帧${cont ? ` + 承接 ${s.cont.ctx}` : ''}${bwd ? ` + 倒接 ${nx.cont.ctx}` : ''}${loopOn(i) ? ` + 闭环 ${loopCtx(s)}` : ''}</span></label>
+      </div>`}`;
+    if (s.type === 'clip') {
+      const c = s.clip || {};
+      return `<div class="sq-card ${s.collapsed ? 'collapsed' : ''}" data-id="${s.id}" ondragover="SeqUI.dragOver(event)" ondrop="SeqUI.drop(event,'${s.id}')">${head}
+        <div class="sq-row"><span class="sq-badge">导入的视频</span><span class="sq-sub sq-clipname" title="${H(c.name || '')}">${H(c.name || '')}</span><span class="sq-sub mono" data-i18n-skip>${fmtS(c.start || 0)}–${fmtS(c.end ?? c.dur)}s</span>
+          ${clipBusy[s.id] ? '<span class="sq-sub">正在转成工程的尺寸和帧率…</span>' : `<button type="button" class="sq-add" onclick="SeqUI.trimClip('${s.id}')" title="选用这个视频的哪一段；会按工程的画面尺寸裁满，不留黑边">✂ 裁切</button>`}</div>
+        ${!s.collapsed && s.out ? `<div class="sq-body">${outHtml(s, i)}</div>` : ''}</div>`;
+    }
     if (s.collapsed) {
       return `<div class="sq-card collapsed" data-id="${s.id}" ondragover="SeqUI.dragOver(event)" ondrop="SeqUI.drop(event,'${s.id}')">${head}<div class="sq-sub sq-peek">${H((s.prompt || '（还没写提示词）').slice(0, 90))}</div></div>`;
     }
@@ -444,7 +496,7 @@
     const showLast = s.type === 'fl2v';
     const frameRow = (showFirst || showLast) ? `<div class="sq-frames">
         ${showFirst ? frameSlot(s, 'first', '首帧', cont ? `开头由上一段最后 ${s.cont.ctx} 帧接上，不用首帧` : (bwd ? '倒接段不用首帧（结尾锁着下一段的开头）' : '')) : ''}
-        ${showLast ? frameSlot(s, 'last', '尾帧', bwd ? `结尾由第 ${n + 1} 段开头 ${nx.cont.ctx} 帧接上，不用尾帧` : '') : ''}
+        ${showLast ? frameSlot(s, 'last', '尾帧', loopOn(i) ? '结尾接回第 1 段的开头，不用尾帧' : bwd ? `结尾由第 ${n + 1} 段开头 ${nx.cont.ctx} 帧接上，不用尾帧` : '') : ''}
       </div>` : '';
     const lockSel = s.audio.mode === 'lock' ? `
         <select class="sq-mini" onchange="SeqUI.audio('${s.id}','src',this.value)">
@@ -535,8 +587,10 @@
   }
   /** The neighbours card i hangs on now: the previous card (↓ seam) and/or the next one (↑ seam). */
   function needSrcs(i) {
-    return [contFwd(i) ? P.segs[i - 1] : null, contBack(i) ? P.segs[i + 1] : null].filter(Boolean);
+    return [contFwd(i) ? P.segs[i - 1] : null, contBack(i) ? P.segs[i + 1] : loopOn(i) ? P.segs[0] : null].filter(Boolean);
   }
+  /** The name other versions know this one by: a version with a moment redrawn stands in for the one it was made from. */
+  const nameOf = t => t?.like || t?.key;
   /** The frame a version is cut at for the next segment to continue from (null = its own end). */
   function effOut(t) {
     if (!t || t.out_f == null || t.locks?.[1] || !t.span || !t.span0) return null;
@@ -556,7 +610,7 @@
     if (!t || !have.length) return false;  // unknown (made before sources were recorded)
     return needSrcs(i).some(nb => {
       const x = have.find(h => h.sid === nb.id);
-      if (!x || x.gone || x.key !== nb.out?.active) return true;
+      if (!x || x.gone || x.key !== nameOf(mainTake(nb))) return true;
       // the version is right, but its out point moved since this one was made from it
       return x.dir === 'prev' && (x.out ?? null) !== effOut((nb.out.takes || []).find(k => k.key === nb.out.active));
     });
@@ -570,13 +624,13 @@
       const j = P.segs.findIndex(sg => sg.id === x.sid);
       const seg = j >= 0 ? `第 ${j + 1} 段` : '相邻段';
       const no = x.no ? `#${x.no}` : '某个版本';
-      const verb = j >= 0 && selfIdx >= 0 && j > selfIdx ? '倒接' : '接自';
+      const verb = x.dir ? (x.dir === 'next' ? '倒接' : '接自') : j >= 0 && selfIdx >= 0 && j > selfIdx ? '倒接' : '接自';
       // the seam was changed since (hard cut / other direction / cards moved): history only, nothing to warn about
-      const linked = selfIdx < 0 || j < 0 || (j === selfIdx - 1 && contFwd(selfIdx)) || (j === selfIdx + 1 && contBack(selfIdx));
+      const linked = selfIdx < 0 || j < 0 || (j === selfIdx - 1 && contFwd(selfIdx)) || (j === selfIdx + 1 && contBack(selfIdx)) || (j === 0 && loopOn(selfIdx));
       if (!linked) return { short: no, warn: false, txt: `当初${verb}${seg} ${no}（现在已经不接它了）` };
       if (x.gone) return { short: no + '已删', warn: true, txt: `${verb}${seg} ${no}（这个版本已删除，接缝对不上了，建议重跑）` };
       const mainKey = P.segs[j]?.out?.active;
-      if (mainKey && mainKey !== x.key) {
+      if (mainKey && nameOf(mainTake(P.segs[j])) !== x.key) {
         const mainNo = (P.segs[j].out.takes || []).find(k => k.key === mainKey)?.n;
         return { short: no, warn: true, txt: `${verb}${seg} ${no}，但${seg}主线现在是 #${mainNo ?? '?'}，要重跑才接得上` };
       }
@@ -620,6 +674,8 @@
       document.body.appendChild(ov);
     });
   }
+  /** Where a redrawn version came from, for its tooltip. */
+  const redoText = t => (!t.redo ? '' : t.redo.whole ? ` · 精修自 #${t.redo.from}` : ` · 重拍自 #${t.redo.from}`);
   function outHtml(s, i) {
     const takes = s.out.takes || [];
     const act = s.out.active;
@@ -630,19 +686,20 @@
     const chips = takes.map(t => {
       const ln = lineage(t);
       return `<button type="button" class="sq-take ${t.key === act ? 'main' : ''} ${t.key === showKey ? 'view' : ''} ${ln?.warn ? 'stale' : ''}"
-        onclick="SeqUI.viewTake('${s.id}','${H(t.key)}')" title="${fmtTime(t.at)}${t.seed != null ? ' · 种子 ' + t.seed : ''}${t.reroll ? ' · 再抽' : ''}${t.key === act ? ' · 主线' : ''}${ln ? ' · ' + H(ln.txt) : ''}">#${t.n}${t.key === act ? ' ★' : ''}${ln && ln.short ? `<small class="sq-take-from"> ←${H(ln.short)}</small>` : ''}<span class="sq-take-x" title="删除这个版本" onclick="event.stopPropagation();SeqUI.delTake('${s.id}','${H(t.key)}')">✕</span></button>`;
+        onclick="SeqUI.viewTake('${s.id}','${H(t.key)}')" title="${fmtTime(t.at)}${t.seed != null ? ' · 种子 ' + t.seed : ''}${t.reroll ? ' · 再抽' : ''}${redoText(t)}${t.key === act ? ' · 主线' : ''}${ln ? ' · ' + H(ln.txt) : ''}">#${t.n}${t.key === act ? ' ★' : ''}${P.stars[t.key] ? ' ♥' : ''}${ln && ln.short ? `<small class="sq-take-from"> ←${H(ln.short)}</small>` : ''}<span class="sq-take-x" title="删除这个版本" onclick="event.stopPropagation();SeqUI.delTake('${s.id}','${H(t.key)}')">✕</span></button>`;
     }).join('');
     const shownT = takes.find(t => t.key === showKey);
     const ln = lineage(shownT);
     const unknownFrom = !ln && shownT && (contFwd(i) || contBack(i)) && shownT.prev_key == null && !shownT.srcs;
-    const kids = shownT ? childrenOf([shownT.key]).filter(c => tSrcs(c.t).some(x => x.key === shownT.key)) : [];
+    const kids = shownT ? childrenOf([nameOf(shownT)]).filter(c => tSrcs(c.t).some(x => x.key === nameOf(shownT))) : [];
     return `<div class="sq-out">
         <div class="sq-thumb" onclick="SeqUI.editTake('${s.id}','${H(showKey || '')}')" title="点开大窗口：逐帧看、设入点和出点">
           <video src="${H(src)}${shownT?.span ? '?v=' + shownT.span.join('-') : ''}" preload="metadata" muted playsinline tabindex="-1"></video><span>▶ 逐帧剪</span></div>
         <div class="sq-takes">
           ${takes.length ? `<span class="sq-lbl">版本</span>${chips}` : ''}
           ${takes.length > 1 && !isMain ? `<button type="button" class="btn btn-sm btn-blue" onclick="SeqUI.pickTake('${s.id}','${H(showKey)}')">设为主线</button>` : ''}
-          <button type="button" class="btn btn-sm ${s.reroll ? 'btn-blue' : ''}" onclick="SeqUI.reroll('${s.id}')" title="参数不变，换个种子再出一版（旧版本都保留，可以随时切回来）">${s.reroll ? '✓ 下次运行再抽一次' : '🎲 再抽一次'}</button>
+          ${s.type === 'clip' ? '' : `<button type="button" class="btn btn-sm ${s.reroll ? 'btn-blue' : ''}" onclick="SeqUI.reroll('${s.id}')" title="参数不变，换个种子再出一版（旧版本都保留，可以随时切回来）">${s.reroll ? '✓ 下次运行再抽一次' : '🎲 再抽一次'}</button>`}
+          ${showKey ? `<button type="button" class="btn btn-sm ${P.stars[showKey] ? 'sq-hearted' : ''}" onclick="SeqUI.star('${H(showKey)}')" title="给这个版本做个记号；故事板树谱上可以只看收藏的">${P.stars[showKey] ? '♥ 已收藏' : '♡ 收藏'}</button>` : ''}
         </div>
         ${trimHtml(s, shownT)}
         <span class="sq-sub">${isMain ? '主线' : `正在看 #${(takes.find(t => t.key === showKey) || {}).n} · 不是主线`}${shown.ctx ? `（已去掉开头 ${shown.ctx} 帧承接部分）` : ''}</span>
@@ -654,7 +711,7 @@
 
   // ------------------------------------------------------------------ signature (for 已出片/参数已改)
   /** What a version remembers of its card, so switching to it brings its prompt/settings back. */
-  const SNAP_KEYS = ['type', 'seconds', 'prompt', 'neg', 'usePublic', 'first', 'last', 'assets', 'pubTrim', 'audio', 'refmods', 'ov', 'upscaleOff', 'cont'];
+  const SNAP_KEYS = ['clip', 'loop', 'type', 'seconds', 'prompt', 'neg', 'usePublic', 'first', 'last', 'assets', 'pubTrim', 'audio', 'refmods', 'ov', 'upscaleOff', 'cont'];
   function snapOf(seg) {
     const o = {};
     SNAP_KEYS.forEach(k => { o[k] = JSON.parse(JSON.stringify(seg[k] ?? null)); });
@@ -673,11 +730,13 @@
   function sigLinks(idx, seg, prev) {
     const f = contFwd(idx) ? [seg.cont, prev?.lastSig] : null;
     const b = contBack(idx) ? ['back', P.segs[idx + 1].cont, P.segs[idx + 1].lastSig] : null;
+    if (loopOn(idx)) return [f, ['loop', loopCtx(seg), P.segs[0].lastSig]];
     return f && b ? [f, b] : (f || b || 0);
   }
   function sigOf(seg) {
     const idx = P.segs.indexOf(seg);
     const prev = idx > 0 ? P.segs[idx - 1] : null;
+    if (seg.type === 'clip') return JSON.stringify(['clip', seg.clip?.path, seg.clip?.start || 0, seg.clip?.end ?? null]);
     return JSON.stringify([seg.type, seg.seconds, seg.prompt, seg.neg, seg.usePublic, seg.usePublic ? P.pub.prompt : '',
       seg.first?.path, seg.last?.path, refsOf(seg).map(r => [r.a.path, r.a.size, r.pub ? seg.pubTrim[r.a.id] : [r.a.start, r.a.end]]),
       seg.audio, seg.refmods, seg.ov, seg.upscaleOff, sigLinks(idx, seg, prev)]);
@@ -687,6 +746,7 @@
   function findAsset(ctx, id, segId) {
     if (ctx === 'pub') return P.pub.assets.find(a => a.id === id);
     const s = segById(segId);
+    if (ctx === 'clip') return s?.clip;
     return s ? s.assets.find(a => a.id === id) : null;
   }
   function openTrim(ctx, id, segId) {
@@ -734,7 +794,7 @@
       ra.value = st; rb.value = en; ia.value = fmtS(st); ib.value = fmtS(en);
       const pa = dur ? st / dur * 100 : 0, pb = dur ? en / dur * 100 : 100;
       sel.style.left = pa + '%'; sel.style.width = Math.max(0, pb - pa) + '%';
-      len.textContent = `选中 ${fmtS(en - st)} 秒` + (seg ? `（本段 ${fmtS(seg.seconds)} 秒）` : '');
+      len.textContent = `选中 ${fmtS(en - st)} 秒` + (seg && ctx !== 'clip' ? `（本段 ${fmtS(seg.seconds)} 秒）` : '');
     };
     [ra, rb].forEach(r => r.addEventListener('input', () => { sync('r'); media.currentTime = r === ra ? st : Math.max(st, en - 1); }));
     [ia, ib].forEach(r => r.addEventListener('change', () => sync('i')));
@@ -748,6 +808,7 @@
       if (isPubInSeg) seg.pubTrim[id] = { start: +st.toFixed(3), end: +en.toFixed(3), manual: true };
       else { a.start = +st.toFixed(3); a.end = en >= dur - 0.01 ? null : +en.toFixed(3); }
       close(); save(); render();
+      if (ctx === 'clip') importClip(seg);
     };
   }
 
@@ -780,7 +841,8 @@
   /** Backend: these cards, in this order and with these versions, are the main line now. */
   function applyRoute(list, active, trims) {
     const segments = list.map((s, i) => ({ id: s.id, key: active?.[s.id] || '', seconds: Number(s.seconds) || 5,
-      continue_prev: contFwd(i, list), continue_next: contBack(i, list), ctx: s.cont.ctx, ctx_next: contBack(i, list) ? list[i + 1].cont.ctx : 0,
+      continue_prev: contFwd(i, list), continue_next: contBack(i, list), ctx: s.cont.ctx, ctx_next: tailCtx(i, list), type: s.type,
+      ...(loopOn(i, list) ? { continue_loop: true } : {}),
       ...(trims?.[s.id] ? { trim: trims[s.id] } : {}) }));
     return apiJson('/api/seq/route/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ project_id: P.projectId, segments, keep_tail: !!P.keepTail }) });
@@ -830,9 +892,32 @@
   let tree = null;        // the 故事板树谱 view (segments-tree.js), made when it is first shown
   function paintTree() {
     if (!window.SeqTree || !P) return;
-    tree = tree || window.SeqTree.create({ H, FPS, fmtS, toast, api: () => api, project: () => P, segsOf, routeTake, takesOf, mainTake, effOut, seamDir,
+    tree = tree || window.SeqTree.create({ H, FPS, fmtS, fmtTime, toast, api: () => api, loopOn, project: () => P, segsOf, routeTake, takesOf, mainTake, effOut, seamDir,
       statusChip, chainStale, outHtml, lineage, hud: () => (live?.running ? hudInfo(live.hud).frac : 0), live: () => live });
     tree.paint();
+  }
+
+  // ------------------------------------------------------------------ 导入视频当一段
+  const clipBusy = {};    // card id -> being converted
+  /** Have the backend cut the clip and bring it to the project's size and frame rate; its version shows up like any other. */
+  async function importClip(s) {
+    if (!s?.clip?.path || clipBusy[s.id]) return false;
+    const pid = P.projectId, i = P.segs.indexOf(s);
+    clipBusy[s.id] = true; render();
+    try {
+      const res = await apiJson('/api/seq/clip', { method: 'POST', body: JSON.stringify({ project_id: pid, no: i + 1,
+        size: globalThis.getActiveCanvasSize?.('video') || '', seg: { id: s.id, type: 'clip', clip: { path: s.clip.path, start: s.clip.start || 0, end: s.clip.end ?? null }, ui_snap: snapOf(s) } }) });
+      if (P.projectId !== pid) return false;
+      s.seconds = +(res.frames / FPS).toFixed(2); s.lastSig = sigOf(s);
+      await refreshStatus();
+      const redo = dependents(P.segs.indexOf(s)).filter(j => chainStale(P.segs[j], j));
+      redo.forEach(j => { P.segs[j].run = true; });
+      return true;
+    } catch (e) { toast('导入视频失败：' + (e.message || e)); return false; } finally { delete clipBusy[s.id]; save(); render(); }
+  }
+  /** Imported clips without a version yet (copied card, project from a pack). */
+  async function ensureClips() {
+    for (const s of P.segs.filter(x => x.type === 'clip' && x.clip?.path && !outOf(x))) if (!(await importClip(s))) break;
   }
 
   // ------------------------------------------------------------------ 串播 (play the film without exporting)
@@ -842,10 +927,10 @@
   function expSpan(i, t) {
     const s = P.segs[i], total = Number(t.frames) || 0;
     if (!t.span0 || !total) return null;
-    const ch = contFwd(i) ? Number(s.cont.ctx) || 22 : 0, ct = contBack(i) ? Number(P.segs[i + 1].cont.ctx) || 22 : 0;
-    const fixS = ch > 0 || (i > 0 && contBack(i - 1)), fixE = ct > 0 || contFwd(i + 1);
+    const ch = contFwd(i) ? Number(s.cont.ctx) || 22 : 0, ct = tailCtx(i);
+    const fixS = ch > 0 || (i > 0 ? contBack(i - 1) : loopOn(P.segs.length - 1)), fixE = ct > 0 || contFwd(i + 1);
     const want = Math.round((Number(s.seconds) || 5) * FPS), a = ch, b = total - ct;
-    if (P.keepTail || (fixS && fixE) || b - a <= want) return [a, b];
+    if (P.keepTail || s.type === 'clip' || (fixS && fixE) || b - a <= want) return [a, b];
     return fixE ? [b - want, b] : [a, a + want];
   }
   /** One entry per card: what 串播 plays for it (its main version), or why it is skipped. */
@@ -1125,14 +1210,19 @@
       <div class="sq-modal-h"><b class="sq-ed-title"></b><span class="sq-ed-takes"></span><span class="sq-grow"></span>
         ${kb('main', '设为主线', '成片用这个版本')}${kb('close', '✕', '关掉编辑器，不保存（Esc）')}</div>
       <div class="sq-play-stage"><video class="on" playsinline preload="auto"></video></div>
-      <div class="sq-ed-tl"><div class="sq-ed-off a"></div><div class="sq-ed-off b"></div><div class="sq-ed-sel"></div><div class="sq-play-h a" title="入点：拖动改从哪一帧开始"></div><div class="sq-play-h b" title="出点：拖动改到哪一帧结束"></div><i class="sq-play-head"></i></div>
+      <div class="sq-ed-tl"><div class="sq-ed-off a"></div><div class="sq-ed-off b"></div><div class="sq-ed-sel"></div><div class="sq-ed-re hidden"><i data-re="0" title="从哪一帧开始重画"></i><i data-re="1" title="重画到哪一帧"></i></div><div class="sq-play-h a" title="入点：拖动改从哪一帧开始"></div><div class="sq-play-h b" title="出点：拖动改到哪一帧结束"></div><i class="sq-play-head"></i></div>
       <div class="sq-row">
         ${kb('toA', '⇤ Q', '跳到入点（Q）')}${kb('b10', '−10', '退 10 帧（Shift + D）')}${kb('b1', '◀ D', '退 1 帧（D，按住连续退）')}${kb('play', '▶ 播放', '播放 / 暂停播放（空格）', 'btn-blue')}${kb('f1', 'F ▶', '进 1 帧（F，按住连续进）')}${kb('f10', '+10', '进 10 帧（Shift + F）')}${kb('toB', 'W ⇥', '跳到出点（W）')}
         <b class="mono sq-ed-now" data-i18n-skip></b><span class="sq-grow"></span>
         <label class="sq-chk">音量 <input type="range" data-act="vol" min="0" max="1" step="0.05" value="1" /></label></div>
       <div class="sq-row">
         ${kb('in', '入点 = 这一帧 (I)', '成片从现在看到的这一帧开始')}${kb('out', '出点 = 这一帧 (O)', '成片到现在看到的这一帧结束，这一帧会保留')}${kb('drop', '结尾退 17 帧', '结尾跑偏了：出点往前挪 17 帧，下一段从那里重新接（原片完整保留）')}${kb('whole', '恢复整段', '回到整段（原片一直都在）')}${kb('fork', '⑂ 从这一帧分叉', '新开一条路线，从现在看到的这一帧接着拍；现在这条路线不变')}
+        ${kb('redo', '✎ 重拍片刻', '只重画中间几帧，其余画面和声音原样不动，存成新版本')}${kb('polish', '✦ 整段精修', '动作和构图不变，用当前选的模型把画面过一遍，存成新版本')}
         <span class="sq-grow"></span><span class="sq-sub sq-ed-sum"></span></div>
+      <div class="sq-ed-redo hidden"><div class="sq-row"><b class="sq-re-t"></b><span class="sq-sub sq-re-n"></span><span class="sq-grow"></span>
+          <label class="sq-sub" title="1 = 完全重画；越小越接近原来的画面">重画强度 <input type="number" class="sq-num sq-re-s" min="0.05" max="1" step="0.05" /></label>
+          ${kb('redoStop', '取消', '不重拍了')}${kb('redoGo', '开始', '交给模型重画，原版本留着', 'btn-blue')}</div>
+        <textarea class="sq-ta sq-re-p" rows="2" placeholder="这几帧里要发生什么（留空用这一段的提示词）"></textarea></div>
       <div class="sq-row"><span class="sq-sub sq-play-note"></span><span class="sq-grow"></span>${kb('ok', '确定', '按出入点重新裁这个版本（Enter）', 'btn-blue')}</div></div>`;
     document.body.appendChild(ov);
     const $ = q => ov.querySelector(q);
@@ -1173,12 +1263,34 @@
     }
     function load(k) {
       const keep = f; if (playing) pause(true);
+      rd = null;
       key = k; const t = T();
       N = Math.max(1, Number(t.frames) || 1); f = Math.min(keep, N - 1); seekTo = f;
       v.src = t.raw_url; paint();
     }
     v.addEventListener('loadedmetadata', () => { const n = Math.round(v.duration * FPS); if (!(Number(T().frames) > 0) && n > 0) { N = n; paint(); } pump(); });
     v.addEventListener('error', () => { if (v.getAttribute('src')) toast('这个版本播放失败，文件可能已经不在了'); });
+    // ---- 重拍片刻 / 整段精修: rd = the frames [a, b) to draw again
+    let rd = null;
+    const snap17 = (a, b) => [a < 5 ? 0 : 5 + Math.floor((a - 5) / 17) * 17, Math.min(N, b <= 5 ? 5 : 5 + Math.ceil((b - 5) / 17) * 17)];   // same steps as redo_span in segments.py
+    function openRedo(whole) {
+      const s = segById(id);
+      if (s?.type === 'clip') return toast('导入的视频不能重拍，只能剪');
+      if (live?.running) return toast('正在出片，等这次跑完再重拍');
+      const [s0, e0] = base(T());
+      rd = whole ? { whole, a: 0, b: N } : { whole, a: Math.max(s0, f - 17), b: Math.min(e0, f + 18) };
+      $('.sq-re-s').value = whole ? 0.3 : 1; $('.sq-re-p').value = ''; $('.sq-re-p').classList.toggle('hidden', whole);
+      paint();
+    }
+    async function goRedo() {
+      if (!rd || busy) return;
+      if (dirtyKeys().length) return toast('先点确定保存出入点，或者恢复整段，再重拍');
+      const s = segById(id), extra = $('.sq-re-p').value.trim(), pub = s.usePublic ? P.pub.prompt.trim() : '';
+      const job = { seg_id: id, key, whole: rd.whole, a: rd.a, b: rd.b, strength: Math.max(0.05, Math.min(1, +$('.sq-re-s').value || 1)),
+        prompt: extra ? [pub, extra].filter(Boolean).join('\n') : '' };
+      if (playing) pause();
+      if (await api.redo(job)) close();
+    }
     async function save() {
       if (busy) return;
       const ks = dirtyKeys();
@@ -1214,6 +1326,15 @@
       $('[data-act=in]').disabled = !t.span0 || !!t.locks?.[0]; $('[data-act=out]').disabled = $('[data-act=drop]').disabled = $('[data-act=fork]').disabled = !t.span0 || !!t.locks?.[1];
       $('[data-act=whole]').disabled = a === s0 && b === e0;
       $('[data-act=main]').classList.toggle('hidden', key === s.out?.active); $('[data-act=main]').disabled = !!live?.running || busy;
+      const re = tl.querySelector('.sq-ed-re'), clip = s.type === 'clip';
+      $('.sq-ed-redo').classList.toggle('hidden', !rd); re.classList.toggle('hidden', !rd || rd.whole);
+      $('[data-act=redo]').disabled = $('[data-act=polish]').disabled = clip || !!live?.running;
+      if (rd) {
+        re.style.left = pc(rd.a); re.style.width = pc(rd.b - rd.a);
+        const [x, y] = snap17(rd.a, rd.b);
+        text('.sq-re-t', rd.whole ? '整段精修' : '重拍片刻');
+        text('.sq-re-n', rd.whole ? '用当前选的模型和参数，强度越小越像原来' : `拖动橙色框选范围；按 17 帧一格对齐，实际重画第 ${x + 1}–${y} 帧（${fmtS((y - x) / FPS)} 秒）`);
+      }
       const ks = dirtyKeys(), act = s.out?.active, at = takeOf(act);
       // the next segment hangs on the main version's out point: say so before saving
       const d = draft[act], eff = d && at && !at.locks?.[1] && d[1] < base(at)[1] ? d[1] : null;
@@ -1231,6 +1352,7 @@
       in: () => mark(0, f), out: () => mark(1, f),
       drop: () => { mark(1, cut()[1] - 1 - 17); show(cut()[1] - 1); }, whole: () => { const b = base(T()); setCut(b[0], b[1]); },
       main: async () => { await api.pickTake(id, key); paint(); },
+      redo: () => openRedo(false), polish: () => openRedo(true), redoStop: () => { rd = null; paint(); }, redoGo: goRedo,
       fork: async () => {
         const t = T(), [s0, e0] = base(t);
         if (dirtyKeys().length) return toast('先点确定保存出入点，或者恢复整段，再分叉');
@@ -1244,6 +1366,8 @@
     const KEYS = { KeyD: 'b1', KeyF: 'f1', KeyI: 'in', KeyO: 'out', KeyQ: 'toA', KeyW: 'toB', Space: 'play', Enter: 'ok', NumpadEnter: 'ok', Escape: 'close' };
     function onKey(e) {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (rd && e.code === 'Escape') { e.preventDefault(); e.stopPropagation(); rd = null; return paint(); }
+      if (/^(TEXTAREA|INPUT)$/.test(e.target?.tagName) && e.target.type !== 'range') return;   // typing, not a shortcut
       let a = KEYS[e.code]; if (!a) return;
       e.preventDefault(); e.stopPropagation();
       if (busy || (e.repeat && a !== 'b1' && a !== 'f1')) return;
@@ -1255,6 +1379,7 @@
     const at = e => { const r = tl.getBoundingClientRect(); return Math.max(0, Math.min(N - 1, Math.floor((e.clientX - r.left) / r.width * N))); };
     tl.addEventListener('pointerdown', e => {
       if (busy) return;
+      if (rd && e.target.dataset.re) { grab = 're' + e.target.dataset.re; tl.setPointerCapture(e.pointerId); e.preventDefault(); return; }
       const h = e.target.classList.contains('sq-play-h');
       if (h && T().locks?.[e.target.classList.contains('a') ? 0 : 1]) { mark(e.target.classList.contains('a') ? 0 : 1, f); return; }
       grab = h ? (e.target.classList.contains('a') ? 'a' : 'b') : 'head';
@@ -1264,6 +1389,11 @@
     tl.addEventListener('pointermove', e => {
       if (!grab) return;
       if (grab === 'head') return show(at(e));
+      if (grab[0] === 'r') {
+        const n = at(e), [s0, e0] = base(T());
+        if (grab === 're0') rd.a = Math.max(s0, Math.min(rd.b - 1, n)); else rd.b = Math.min(e0, Math.max(rd.a + 1, n + 1));
+        return show(grab === 're0' ? rd.a : rd.b - 1);
+      }
       mark(grab === 'a' ? 0 : 1, at(e)); show(grab === 'a' ? cut()[0] : cut()[1] - 1);
     });
     ['pointerup', 'pointercancel'].forEach(t => tl.addEventListener(t, () => { grab = null; }));
@@ -1306,6 +1436,7 @@
   // ------------------------------------------------------------------ drag reorder
   let dragId = null;
   let exportMode = false;   // 导出整片: next submit joins the main-line versions, renders nothing
+  let redoJob = null;       // 重拍片刻 / 精修: what the next submit redraws {seg_id, key, a, b, strength, whole, prompt}
   let exportPreview = false;   // 串播 → 精确预览: that join stays in the project instead of going to videos/
   let exportRange = null;   // 导出指定范围: [from, to] segment numbers, only for that export
   let aDrag = null;   // asset being dragged: {ctx: 'pub'|'seg', sid, aid}
@@ -1358,8 +1489,85 @@
     applyRoute(P.segs, sel.active, sel.trims).catch(e => toast('切换路线失败：' + (e.message || e))).finally(() => { if (P.projectId === pid) refreshStatus(); });
   }
 
+  // ------------------------------------------------------------------ 工程列表
+  function modal(title, body, cls) {
+    const ov = document.createElement('div');
+    ov.className = 'sq-modal';
+    ov.innerHTML = `<div class="sq-modal-in ${cls || ''}"><div class="sq-modal-h"><b>${title}</b><span class="sq-grow"></span><button type="button" class="btn btn-sm" data-act="close">关闭</button></div>${body}</div>`;
+    const close = () => { ov.remove(); document.removeEventListener('keydown', esc1, true); };
+    const esc1 = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    ov.addEventListener('click', e => { if (e.target.dataset?.act === 'close') close(); });
+    document.addEventListener('keydown', esc1, true);
+    document.body.appendChild(ov);
+    return { ov, close, $: q => ov.querySelector(q) };
+  }
+  async function openProjects() {
+    await saveDisk();
+    const m = modal('切换工程', '<div class="sq-sub">多段工程改动后自动存盘，点一个就切过去，当前的不会丢。</div><div class="sq-projs"></div>', 'sq-projbox');
+    const draw = async () => {
+      let list = [];
+      try { list = (await apiJson('/api/seq/projects')).projects || []; } catch (e) { toast('读取工程列表失败：' + (e.message || e)); }
+      m.$('.sq-projs').innerHTML = list.map(p => `<div class="sq-proj ${p.id === P.projectId ? 'on' : ''}" data-id="${H(p.id)}">
+          ${p.poster ? `<img alt="" loading="lazy" src="/api/seq/poster?project_id=${encodeURIComponent(p.id)}&seg_id=${encodeURIComponent(p.poster.seg_id)}&key=${encodeURIComponent(p.poster.key)}" onerror="this.style.visibility='hidden'">` : '<div class="sq-proj-none"></div>'}
+          <div class="sq-proj-t"><b data-i18n-skip>${H(p.name || p.id)}</b><span class="sq-sub">${p.segments} 段 · ${p.routes} 条路线 · ${p.rendered} 段出过片 · ${fmtTime(p.at)}</span><span class="sq-sub sq-proj-x" data-i18n-skip>${H(p.text)}</span></div>
+          ${p.id === P.projectId ? '<span class="sq-badge">正在编辑</span>' : '<button type="button" class="btn btn-sm" data-del="1">删除</button>'}</div>`).join('') || '<div class="sq-sub">还没有存过工程</div>';
+    };
+    m.ov.addEventListener('click', async e => {
+      const row = e.target.closest('.sq-proj'); if (!row || row.classList.contains('on')) return;
+      const id = row.dataset.id, name = row.querySelector('b').textContent;
+      if (e.target.dataset.del) {
+        const pick = await askChoice('删除工程', `删除「${H(name)}」？这个工程的段落、路线和每段的所有版本都会从硬盘上删掉，<b>删了不能恢复</b>。已经出到作品库里的视频会留着。`, [{ label: '取消', value: null }, { label: '删除', value: 'yes', cls: 'btn-red' }]);
+        if (!pick) return;
+        try { await apiJson('/api/seq/project?project_id=' + encodeURIComponent(id), { method: 'DELETE' }); toast(`已删除「${name}」`); } catch (err) { toast('删除失败：' + (err.message || err)); }
+        return draw();
+      }
+      try {
+        const d = (await apiJson('/api/seq/project?project_id=' + encodeURIComponent(id))).ui;
+        if (await openProject(d)) { m.close(); toast(`已打开「${P.name}」`); }
+      } catch (err) { toast('打开工程失败：' + (err.message || err)); }
+    });
+    draw();
+  }
+
+  // ------------------------------------------------------------------ 剧本拆段
+  let scriptText = '';
+  function openScript() {
+    const m = modal('剧本拆段', `<textarea class="sq-ta sq-script" rows="9" placeholder="把剧本、故事或大纲贴在这里。台词会原样保留，每段拆成 3 到 10 秒">${H(scriptText)}</textarea>
+      <div class="sq-row"><label class="sq-sub">拆成 <input type="number" class="sq-num sq-sc-n" min="0" max="40" placeholder="自动" /> 段（留空由大模型定）</label><span class="sq-grow"></span><button type="button" class="btn btn-sm btn-blue" data-act="go">✨ 开始拆</button></div>
+      <div class="sq-sc-out"></div>
+      <div class="sq-row hidden sq-sc-end"><span class="sq-grow"></span><button type="button" class="btn btn-sm" data-act="append">接在当前工程后面</button><button type="button" class="btn btn-sm btn-blue" data-act="fresh">新建工程放进去</button></div>`, 'sq-scriptbox');
+    let res = null, busy = false;
+    m.$('.sq-script').addEventListener('input', e => { scriptText = e.target.value; });
+    const cards = () => res.shots.map(x => newSeg({ name: x.title, seconds: x.seconds, prompt: x.prompt, cont: { on: x.join === 'continue', ctx: 22, mode: 'guide', redraw: 0.1 }, collapsed: res.shots.length > 4 }));
+    m.ov.addEventListener('click', async e => {
+      const a = e.target.dataset?.act;
+      if (a === 'go') {
+        if (busy) return;
+        if (!scriptText.trim()) return toast('请先把剧本或故事贴进来');
+        busy = true; e.target.disabled = true; e.target.textContent = '正在拆…';
+        try {
+          res = await apiJson('/api/seq/script-split', { method: 'POST', body: JSON.stringify({ script: scriptText, count: Math.max(0, Math.min(40, Math.round(+m.$('.sq-sc-n').value || 0))) }) });
+          m.$('.sq-sc-out').innerHTML = (res.look ? `<div class="sq-sub"><b>公共提示词</b><br><span data-i18n-skip>${H(res.look)}</span></div>` : '')
+            + res.shots.map((x, i) => `<div class="sq-sc-row"><b>第 ${i + 1} 段</b> <span data-i18n-skip>${H(x.title)}</span> <span class="sq-sub">${fmtS(x.seconds)} 秒 · ${i ? (x.join === 'continue' ? '承接上段' : '硬切') : '开场'}</span><div class="sq-sub" data-i18n-skip>${H(x.prompt)}</div></div>`).join('');
+          m.$('.sq-sc-end').classList.remove('hidden');
+        } catch (err) { toast('拆段失败：' + (err.message || err)); }
+        busy = false; e.target.disabled = false; e.target.textContent = '✨ 开始拆';
+      } else if (a === 'fresh' && res) {
+        const d = defaultProject();
+        d.pub.prompt = res.look; d.segs = cards();
+        if (await openProject(d)) { m.close(); toast(`已新建工程，放进 ${res.shots.length} 段；原来的工程存好了`); }
+      } else if (a === 'append' && res) {
+        const add = cards(), only = P.segs.length === 1 && !P.segs[0].out && !(P.segs[0].prompt || '').trim() && P.segs[0].type !== 'clip';
+        if (only) P.segs = add; else P.segs.push(...add);
+        if (!P.pub.prompt.trim()) P.pub.prompt = res.look; else if (res.look) add.forEach(s => { s.prompt = `${res.look}\n${s.prompt}`; });
+        save(); render(); m.close(); toast(`已加上 ${add.length} 段`);
+      }
+    });
+  }
+
   // ------------------------------------------------------------------ public API
   const api = {
+    openScript, openProjects,
     init() { render(); refreshStatus(); schedulePoll(); },
     render,
     set(k, v, quiet) {
@@ -1512,7 +1720,7 @@
     trim: openTrim,
     addSeg() {
       const last = P.segs[P.segs.length - 1];
-      const s = newSeg(last ? { type: last.type, seconds: last.seconds, cont: Object.assign({}, last.cont, { dir: 'fwd' }), ov: Object.assign({}, last.ov), refmods: JSON.parse(JSON.stringify(last.refmods || [])) } : {});
+      const s = newSeg(last ? { type: last.type === 'clip' ? 't2v' : last.type, seconds: last.seconds, cont: Object.assign({}, last.cont, { dir: 'fwd' }, last.type === 'clip' ? { on: true } : {}), ov: Object.assign({}, last.ov), refmods: JSON.parse(JSON.stringify(last.refmods || [])) } : {});
       if (last) last.collapsed = true;
       P.segs.push(s); save(); render();
       setTimeout(() => document.querySelector(`.sq-ta[data-seg="${s.id}"]`)?.focus(), 30);
@@ -1533,8 +1741,42 @@
       const c = JSON.parse(JSON.stringify(P.segs[i]));
       c.id = uid(); c.out = null; c.lastSig = ''; c.assets.forEach(a => { a.id = uid(); }); c.tagMap = {}; c.pubTrim = {};
       if (c.cont) c.cont.dir = 'fwd';
+      delete c.loop;
       P.segs.splice(i + 1, 0, newSeg(c)); save(); render();
+      if (c.type === 'clip') importClip(P.segs[i + 1]);
     },
+    // ---- 导入视频当一段
+    async addClip() {
+      const files = await pickFiles('video/*', false); if (!files.length) return;
+      let a; toast('正在导入视频…');
+      try { a = await uploadOne(files[0]); } catch (e) { return toast(e.message); }
+      if (a.kind !== 'video') return toast('这里只能选视频');
+      const s = newSeg({ type: 'clip', clip: a, name: (a.name || '').replace(/\.[^.]+$/, '').slice(0, 40), seconds: a.dur || 5, run: false, usePublic: false, cont: { on: false, ctx: 22, mode: 'guide', redraw: 0.1 } });
+      P.segs.push(s); save(); render();
+      if (await importClip(s)) toast(`已导入第 ${P.segs.indexOf(s) + 1} 段：可以在它后面续写，也可以拖动换位置`);
+    },
+    trimClip(id) { const s = segById(id); if (s?.clip) openTrim('clip', s.clip.id, id); },
+    // ---- 闭环
+    addLoop() {
+      const last = P.segs[P.segs.length - 1];
+      if (loopOn(P.segs.length - 1)) return api.loop(last.id, 'on', false);
+      if (!P.contEnabled) P.contEnabled = true;
+      P.segs.push(newSeg({ type: 't2v', seconds: 4, name: '闭环', ov: clone(last.ov || {}), refmods: clone(last.refmods || []), loop: { on: true, ctx: 22 }, cont: { on: true, dir: 'fwd', ctx: 22, mode: 'guide', redraw: 0.1 } }));
+      save(); render(); focusCard(P.segs[P.segs.length - 1].id);
+      toast('已加一段闭环：开头接最后一段，结尾接回第 1 段的开头。写清楚怎么走回开场的样子，出片后整片首尾相连，可以循环播放');
+    },
+    loop(id, k, v) { const s = segById(id); if (!s) return; s.loop = { ctx: 22, ...(s.loop || {}), [k]: v }; save(); render(); },
+    // ---- 起名、收藏
+    nameSeg(id, v) { P.routes.flatMap(segsOf).filter(s => s.id === id).forEach(s => { s.name = String(v || '').trim().slice(0, 40); }); save(); paintTree(); },
+    star(key) { if (P.stars[key]) delete P.stars[key]; else P.stars[key] = 1; save(); render(); },
+    // ---- 重拍片刻 / 精修
+    async redo(job) {
+      if (live?.running) { toast('正在出片，等这次跑完再重拍'); return false; }
+      redoJob = job;
+      try { await submitGeneration(); } finally { redoJob = null; }
+      return true;
+    },
+
     del(id) {
       if (P.segs.length <= 1) return toast('至少保留 1 段');
       const s = segById(id);
@@ -1615,12 +1857,13 @@
       // what continues from this card goes along: a version already made from the new one is picked, else it re-runs
       const plan = new Map([[i, t]]), redo = [];
       const on = j => plan.get(j) || mainTake(P.segs[j]);
-      const fits = (x, j) => [contFwd(j) ? j - 1 : -1, contBack(j) ? j + 1 : -1].filter(k => k >= 0).every(k => {
+      const near = j => needSrcs(j).map(x => P.segs.indexOf(x));
+      const fits = (x, j) => near(j).every(k => {
         const nb = on(k), src = tSrcs(x).find(q => q.sid === P.segs[k].id);
-        return nb && src && !src.gone && src.key === nb.key && (src.dir !== 'prev' || (src.out ?? null) === effOut(nb));
+        return nb && src && !src.gone && src.key === nameOf(nb) && (src.dir !== 'prev' || (src.out ?? null) === effOut(nb));
       });
       dependents(i).forEach(j => {
-        if (redo.length && !plan.has(j > i ? j - 1 : j + 1)) { redo.push(j); return; }
+        if (near(j).some(k => redo.includes(k))) { redo.push(j); return; }
         const ok = takesOf(P.segs[j]).filter(x => fits(x, j)), now = mainTake(P.segs[j]);
         if (ok.length) plan.set(j, ok.includes(now) ? now : ok[ok.length - 1]); else redo.push(j);
       });
@@ -1677,9 +1920,36 @@
       if (ok) { tree?.select(n.id); focusCard(n.id); toast(`已新开「${name}」：从第 ${i + 1} 段${cut != null ? `第 ${cut} 帧` : '结尾'}接着拍。写好提示词点生成，原来的路线不变`); }
       return ok;
     },
+    /** Join the end of card id to the opening of a card that exists already (any route): a new route = this one up to
+     *  card id, a new card in between, then the target and what follows it there. The first card = a circle. */
+    async joinTo(id, rid, target) {
+      const i = P.segs.findIndex(s => s.id === id), r = P.routes.find(x => x.id === rid); if (i < 0 || !r) return false;
+      const list = segsOf(r), j = list.findIndex(s => s.id === target), m = marks(); if (j < 0) return false;
+      const act = r.id === P.rid ? m : { active: r.active || {}, trims: r.trims || {} };
+      if (!mainTake(P.segs[i])) { toast(`第 ${i + 1} 段还没有成片，没法从它接出去`); return false; }
+      if (!routeTake(r, list[j])) { toast('要接上去的那一段还没有成片'); return false; }
+      const head = P.segs.slice(0, i + 1), tail = list.slice(j), used = new Set(head.map(s => s.id));
+      const loop = target === P.segs[0].id;
+      if (!loop && tail.some(s => used.has(s.id))) { toast('那一段在这条路线前面已经出现过，接上去会重复。想让整片循环，就点第 1 段'); return false; }
+      const base = { ctx: 22, mode: 'guide', redraw: 0.1 };
+      const n = newSeg({ type: 't2v', seconds: 4, name: loop ? '闭环' : '', ov: clone(P.segs[i].ov || {}), refmods: clone(P.segs[i].refmods || []), cont: { ...base, on: true, dir: 'fwd' }, ...(loop ? { loop: { on: true, ctx: 22 } } : {}) });
+      const copy = x => { const c = bare(x); c.run = !outOf(x) && x.run; c.collapsed = true; return newSeg(c); };
+      const segs = [...keepClean(P.segs, () => head.map(x => { const c = clone(x); c.run = !outOf(x) && x.run; c.collapsed = true; return c; })), n, ...(loop ? [] : tail.map((x, k) => { const c = copy(x); if (!k) c.cont = { ...base, ...c.cont, on: true, dir: 'back' }; return c; }))];
+      const real = P.segs; let same;   // cards that were up to date on their own route stay so: only the seam before them is new
+      P.segs = list; try { same = new Set(tail.filter(s => s.lastSig && s.lastSig === sigOf(s)).map(s => s.id)); } finally { P.segs = real; }
+      const active = {}, trims = {};
+      head.forEach(s => { if (m.active[s.id]) { active[s.id] = m.active[s.id]; trims[s.id] = m.trims[s.id]; } });
+      if (!loop) tail.forEach(s => { const t = routeTake(r, s); if (t) { active[s.id] = t.key; if (act.trims[s.id]) trims[s.id] = act.trims[s.id]; } });
+      if (!P.contEnabled) P.contEnabled = true;
+      const name = branchName();
+      const ok = await enterRoute({ id: uid(), name, segs, active, trims });
+      if (ok) { if (!loop) { P.segs.forEach(s => { if (same.has(s.id)) s.lastSig = sigOf(s); }); save(); render(); } tree?.select(n.id); focusCard(n.id); toast(`已新开「${name}」：中间加了一段，开头接第 ${i + 1} 段，结尾接上你选的那一段。写好提示词点生成，原来的片都不动`); }
+      return ok;
+    },
     /** A new route where card id is made again between the same neighbours: every joined seam stays locked. */
     async retake(id) {
       const i = P.segs.findIndex(s => s.id === id); if (i < 0) return false;
+      if (P.segs[i].type === 'clip') { toast('导入的视频不能重做，只能剪'); return false; }
       const s = P.segs[i], nx = P.segs[i + 1];
       const up = !!seamDir(i), down = !!nx && !!seamDir(i + 1);
       if (!up && !down) { toast('这一段和前后都是硬切，不用锁接缝，点「再抽一次」就行'); return false; }
@@ -1734,7 +2004,8 @@
       if (live?.running) return toast('正在出片，等这次跑完再删版本');
       const i = P.segs.indexOf(s);
       const t = (s.out.takes || []).find(x => x.key === key); if (!t) return;
-      const kids = childrenOf([key]), users = P.routes.filter(r => r.id !== P.rid && r.active?.[id] === key);
+      const twin = (s.out.takes || []).some(x => x.key !== key && nameOf(x) === nameOf(t));   // same ends: it carries on for them
+      const kids = twin ? [] : childrenOf([key, nameOf(t)]), users = P.routes.filter(r => r.id !== P.rid && r.active?.[id] === key);
       const head = `删除第 ${i + 1} 段 #${t.n}${key === s.out.active ? '（主线）' : ''}？<br>会删掉它的缓存文件和画廊里出过的这一段视频，<b>删了不能恢复</b>。`
         + (users.length ? `<br><b>「${H(users.map(r => r.name).join('」「'))}」也在用这个版本。</b>` : '');
       const pick = kids.length
@@ -1823,7 +2094,7 @@
       document.querySelector('.sq-menu')?.remove();
       const m = document.createElement('div');
       m.className = 'sq-menu';
-      m.innerHTML = `<div data-a="playf" title="不导出，直接连着播放各段的主线版本；可以选范围、单独试看接缝">串播整片 / 指定范围</div><div data-a="film" title="把每段当前的主线版本拼成整片（按勾选的接缝设置处理），不重跑任何段">导出整片</div><div data-a="filmr" title="只把其中几段（例如第 2–4 段）拼起来导出">导出指定范围…</div><div class="sq-menu-sep"></div><div data-a="pexp" title="工程 + 所有用到的图片、视频、音频打成一个 zip，换电脑或发给别人都能直接导入">导出工程包（含素材 .zip）</div><div data-a="pimp">导入工程包 (.zip)</div><div class="sq-menu-sep"></div><div data-a="exp" title="只有段落和参数，素材还指向这台电脑上的文件">只导出工程 JSON（不含素材）</div><div data-a="imp">导入工程 / 故事板 JSON</div><div data-a="expand">全部展开</div><div data-a="fold">全部折叠</div><div data-a="new">新建空工程</div>`;
+      m.innerHTML = `<div data-a="playf" title="不导出，直接连着播放各段的主线版本；可以选范围、单独试看接缝">串播整片 / 指定范围</div><div data-a="film" title="把每段当前的主线版本拼成整片（按勾选的接缝设置处理），不重跑任何段">导出整片</div><div data-a="filmr" title="只把其中几段（例如第 2–4 段）拼起来导出">导出指定范围…</div><div class="sq-menu-sep"></div><div data-a="pexp" title="工程 + 所有用到的图片、视频、音频打成一个 zip，换电脑或发给别人都能直接导入">导出工程包（含素材 .zip）</div><div data-a="pimp">导入工程包 (.zip)</div><div class="sq-menu-sep"></div><div data-a="exp" title="只有段落和参数，素材还指向这台电脑上的文件">只导出工程 JSON（不含素材）</div><div data-a="imp">导入工程 / 故事板 JSON</div><div data-a="expand">全部展开</div><div data-a="fold">全部折叠</div><div class="sq-menu-sep"></div><div data-a="list" title="所有多段工程都自动存在这台电脑上，点开就能切换">切换工程…</div><div data-a="script">剧本拆段…</div><div data-a="new">新建空工程</div>`;
       const r = e.target.getBoundingClientRect();
       m.style.left = Math.max(8, r.right - 250) + 'px'; m.style.top = (r.bottom + 4) + 'px';
       document.body.appendChild(m);
@@ -1845,8 +2116,8 @@
         } else if (a === 'expand' || a === 'fold') {
           P.segs.forEach(s => { s.collapsed = a === 'fold'; }); save(); render();
         } else if (a === 'new') {
-          if (confirm('新建空工程？当前工程会被替换（建议先导出）。')) { setProject(defaultProject()); save(); render(); refreshStatus(); }
-        }
+          off(); if (await openProject(defaultProject())) toast('已新建空工程；原来的工程存好了，用「工程 ▾ → 切换工程」可以切回'); return;
+        } else if (a === 'list') { off(); openProjects(); return; } else if (a === 'script') { off(); api.openScript(); return; }
         off();
       });
     },
@@ -1870,7 +2141,7 @@
       const files = await pickFiles('.zip,application/zip', false);
       if (!files.length) return;
       const nonTrivial = P.segs.length > 1 || P.segs.some(s => (s.prompt || '').trim());
-      if (nonTrivial && !confirm(`用工程包「${files[0].name}」替换当前的多段工程？（当前工程可先导出）`)) return;
+      if (nonTrivial && !confirm(`用工程包「${files[0].name}」替换当前的多段工程？（当前工程已自动存好，用「切换工程」可以找回）`)) return;
       packBusy = true;
       toast('正在导入工程包…');
       try {
@@ -1880,8 +2151,7 @@
         if (!resp.ok) throw new Error(res.detail || `请求失败 (${resp.status})`);
         const d = res.ui || {};
         if (!Array.isArray(d.segs)) throw new Error('工程包里没有段落');
-        setProject(d);
-        save(); render(); refreshStatus();
+        if (!(await openProject(d))) return;
         toast(`已导入工程「${P.name}」：${P.segs.length} 段 · ${res.files} 个素材` + (res.missing?.length ? `；缺少：${res.missing.join('、')}` : ''));
       } catch (err) {
         toast('导入工程包失败：' + (err.message || err));
@@ -1904,12 +2174,14 @@
       save(); render(); toast(`已导入 ${P.segs.length} 段`);
     },
     validate() {
+      if (redoJob) return [];
       if (exportMode) return P.segs.some(s => s.out) ? [] : ['还没有任何一段出过片，没法导出整片'];
       const msgs = [];
-      const run = P.segs.filter(s => s.run);
+      const run = P.segs.filter(s => s.run && s.type !== 'clip');
+      if (loopOn(P.segs.length - 1) && P.segs.every((s, i) => !i || seamDir(i) === 'back')) msgs.push('每一段都倒接后一段，最后一段又接回第 1 段，绕成了一圈，没有一段能先出');
       if (!run.length) msgs.push('没有勾选「运行」的段');
       P.segs.forEach((s, i) => {
-        if (!s.run) return;
+        if (!s.run || s.type === 'clip') return;
         const n = i + 1;
         if (!(s.prompt || '').trim() && !(s.usePublic && P.pub.prompt.trim())) msgs.push(`第 ${n} 段还没写提示词`);
         const cont = contFwd(i) || contBack(i);
@@ -1927,6 +2199,7 @@
           const nx = P.segs[i + 1];
           if (!nx.run && !nx.out) msgs.push(`第 ${n} 段要倒接第 ${n + 1} 段，但第 ${n + 1} 段没勾运行也没有成片`);
         }
+        if (loopOn(i) && !P.segs[0].run && !P.segs[0].out) msgs.push(`第 ${n} 段的结尾要接回第 1 段，但第 1 段没勾运行也没有成片`);
       });
       return msgs;
     },
@@ -1934,11 +2207,13 @@
       if (window.__wsSnapshot) forSubmit = false;   // workspace snapshot, not a real submit
       P.segs.forEach(reconcileTags);
       chainPublicTrims();
-      const film = exportMode;
+      const film = exportMode || !!redoJob;   // neither renders a card from its settings
       const segs = P.segs.map((s, i) => {
         const cont = contFwd(i);
         const bwd = contBack(i);
         const nc = bwd ? P.segs[i + 1].cont : null;
+        if (s.type === 'clip') return { id: s.id, type: 'clip', seconds: Number(s.seconds) || 5, prompt: '', prompt_neg: '', run: false, continue_prev: false, ctx: 0, refs: [],
+          audio: { mode: 'generate' }, clip: { path: s.clip?.path || '', start: s.clip?.start || 0, end: s.clip?.end ?? null }, ui_snap: forSubmit && !film ? snapOf(s) : undefined };
         const refs = refsOf(s).map(r => {
           const t = r.pub ? (s.pubTrim[r.a.id] || {}) : { start: r.a.start, end: r.a.end };
           return { kind: r.a.kind, path: r.a.path, size: r.a.kind === 'image' ? (r.a.size || 'match') : undefined, start: t.start, end: t.end };
@@ -1960,12 +2235,13 @@
         }
         return {
           id: s.id, type: s.type, seconds: Number(s.seconds) || 5, prompt, prompt_neg: s.neg || '',
-          run: film ? false : !!s.run, continue_prev: cont, ctx: s.cont.ctx, redraw: cont && s.cont.mode === 'redraw' ? Number(s.cont.redraw) || 0.1 : 0,
+          run: redoJob ? s.id === redoJob.seg_id : film ? false : !!s.run, continue_prev: cont, ctx: s.cont.ctx, redraw: cont && s.cont.mode === 'redraw' ? Number(s.cont.redraw) || 0.1 : 0,
           first_frame: s.first?.path || '', last_frame: s.last?.path || '', refs, audio,
           refmods: (s.refmods || []).map(r => ({ name: r.name, strength: r.strength, copies: 1 })),
           overrides: ov, upscale: s.upscaleOff ? 'off' : 'inherit',
           reroll: !film && !!(s.reroll && s.run), ui_snap: forSubmit && !film ? snapOf(s) : undefined,
           ...(bwd ? { continue_next: true, ctx_next: nc.ctx, redraw_next: nc.mode === 'redraw' ? Number(nc.redraw) || 0.1 : 0 } : {}),
+          ...(loopOn(i) ? { continue_loop: true, ctx_next: loopCtx(s) } : {}),
         };
       });
       if (forSubmit && !film) { P.segs.forEach(s => { if (s.run) { s.lastSig = sigOf(s); s.reroll = false; } }); save(); }
@@ -1974,13 +2250,15 @@
       delete ui.routes;   // a run belongs to one route; ui.rid says which (see restoreUi)
       const cl = P.pub.contLora;
       return { project_id: P.projectId, project_name: P.name, keep_tail: !!P.keepTail,
-        cont_lora: cl && cl.file ? { file: cl.file, strength: Number(cl.strength ?? 0.5) } : null, seam_color: P.seamColor !== false, seam_bridge: !!P.seamRife, segments: segs, ui, export_film: film, export_preview: film && exportPreview, export_range: film && exportRange ? exportRange : null,
-        keep_keys: [...new Set(P.routes.filter(r => r.id !== P.rid).flatMap(r => Object.values(r.active || {})))] };
+        cont_lora: cl && cl.file ? { file: cl.file, strength: Number(cl.strength ?? 0.5) } : null, anchor: !!P.anchor, seam_color: P.seamColor !== false, seam_bridge: !!P.seamRife, segments: segs, ui, export_film: exportMode, export_preview: exportMode && exportPreview, export_range: exportMode && exportRange ? exportRange : null,
+        ...(redoJob ? { redo: redoJob } : {}),
+        keep_keys: [...new Set([...P.routes.filter(r => r.id !== P.rid).flatMap(r => Object.values(r.active || {})), ...Object.keys(P.stars)])] };
     },
     /** Gallery「复用参数」: restore a 多段 run exactly, or turn an old single-mode / storyboard task into segments. */
     fromParams(p) {
       const nonTrivial = P.segs.length > 1 || P.segs.some(s => (s.prompt || '').trim());
-      if (nonTrivial && !confirm('用这条记录的参数替换当前的多段工程？（当前工程可先在「工程 ▾」里导出）')) return;
+      if (nonTrivial && !confirm('用这条记录的参数替换当前的多段工程？（当前工程已自动存好，用「切换工程」可以找回）')) return;
+      saveDisk();
       const asAsset = (raw) => {
         const path = String(raw || '').replace(/:(match|max|\d+|\d+x\d+)$/i, '');
         const low = path.toLowerCase();

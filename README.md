@@ -32,6 +32,8 @@ The whole project is drawn as one tree. Each card is a segment with its takes st
 - **Every route is independent**: its own number of segments, prompts, takes and in / out points. Segments shared before the branch are not rendered again.
 - **Remake with both ends locked**: if one segment in the middle is wrong, lock the end of the previous clip and the opening of the next one, and remake only what is between them.
 - **Watch it on the tree**: hover a card to play it, click a card on another route to switch, play or export from the start up to any card.
+- **Join routes again**: lead a branch back to any card, or the last segment back to the first for a film that loops.
+- **Find things**: search prompts and names, mark favourite takes, or lay out every take to choose from.
 - **Fill window**: give a big project the whole screen. Drag to pan, scroll to zoom.
 
 The idea comes from [ComfyUI-MiniMaxH3-PrefixStream](https://github.com/knoic/ComfyUI-MiniMaxH3-PrefixStream); the code is our own.
@@ -41,11 +43,13 @@ The idea comes from [ComfyUI-MiniMaxH3-PrefixStream](https://github.com/knoic/Co
 - **Picture and sound continue together**: each new segment first locks the last frames and the last bit of sound of the one before, so motion, voices and music carry on.
 - **Fill in before or between**: a new segment can end on the opening of the next one, to add a lead-in. Lock both ends and it is a transition. Or cut straight to a new scene.
 - **Seam colour matching**: the whole chain is matched to its first segment, so later segments don't drift brighter and more saturated.
+- **First-segment anchor**: every later segment gets a frame of the first one as reference, so a long scene keeps its look.
 - **Less burn-in over time**: add a LoRA such as H3 Anti-Burn to continued segments only. The first segment and hard cuts are left alone.
 
 ### Precise cuts
 
 - **Frame editor**: open any take and step with D / F, set in and out with I / O. If an ending falls apart, cut it off and the next segment continues from the new out point. The full clip is always kept. [How it works](./docs/guide/multiseg-in-out.md)
+- **Reshoot a moment**: redraw only the frames you mark, the rest of the picture and all sound stay. Or polish the whole clip with the same motion and framing.
 - **Play through**: watch the segments back to back without exporting. Pick a range, loop it, or look at a single seam.
 - **Exact preview**: see the join exactly as it will be exported, then save it as the film without computing it again.
 
@@ -54,6 +58,7 @@ The idea comes from [ComfyUI-MiniMaxH3-PrefixStream](https://github.com/knoic/Co
 - Reroll any segment as often as you like. Every take remembers which take it continues from and tells you when that one changed.
 - Switch the main take, and later segments already made from it switch along.
 - Each segment has its own type (text, first frame, first/last frame, multi-reference), length, prompt, seed and LoRAs, or shares common prompts and media.
+- **Split a script**: paste one and the LLM turns it into segment cards. You can also import a video you already have and continue from it.
 - **AI prompt writing per segment**, and project packs that take everything to another computer, media included.
 
 ## Also good to have
