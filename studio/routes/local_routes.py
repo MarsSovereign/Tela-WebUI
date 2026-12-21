@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from studio import local_ext as _lx
@@ -154,6 +155,37 @@ def api_seq_take_select(body: SeqTakeSelectReq) -> dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return {"ok": True, "key": t["key"]}
+
+
+class SeqRouteReq(BaseModel):  # 多段 故事板 — put a whole route's versions on the main line
+    project_id: str
+    segments: list[dict[str, Any]]
+    keep_tail: bool = True
+
+
+@router.post("/api/seq/route/apply")
+def api_seq_route_apply(body: SeqRouteReq) -> dict[str, Any]:
+    from studio import segments as _segs
+    from studio.core.hardware_doctor import find_tool
+    if _tasks().running:
+        raise HTTPException(status_code=409, detail="正在出片，等这次跑完再切换路线")
+    proj = _out_dir() / _segs.SEQ_SUBDIR / _segs.safe_id(body.project_id)
+    try:
+        res = _segs.apply_route(proj, find_tool("ffmpeg"), body.segments, body.keep_tail)
+    except (ValueError, RuntimeError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"ok": True, **res}
+
+
+@router.get("/api/seq/poster")
+def api_seq_poster(project_id: str, seg_id: str, key: str) -> FileResponse:
+    from studio import segments as _segs
+    from studio.core.hardware_doctor import find_tool
+    proj = _out_dir() / _segs.SEQ_SUBDIR / _segs.safe_id(project_id)
+    p = _segs.take_poster(proj, find_tool("ffmpeg"), _segs.safe_id(seg_id), key)
+    if p is None:
+        raise HTTPException(status_code=404, detail="没有封面")
+    return FileResponse(p, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
 
 
 class SeqTakeTrimReq(BaseModel):  # 多段 — a version's in/out point (raw-clip frames; None clears)

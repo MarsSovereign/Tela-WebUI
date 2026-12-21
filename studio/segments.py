@@ -23,13 +23,15 @@ import re
 import shutil
 import time
 import subprocess
+import threading
+import uuid
 from pathlib import Path
 from typing import Any, Callable
 
 FPS = 24
 CTX_CHOICES = (5, 22, 39, 56)
 SEQ_SUBDIR = "seq_projects"  # under outputs/, outside videos/ so the gallery only shows final joins
-MAX_TAKES = 20  # kept versions per segment (oldest non-active ones are deleted beyond this)
+MAX_TAKES = 20  # kept versions per segment (the oldest ones no storyboard route shows are deleted beyond this)
 SEQ_TMP = "_seqtmp"  # transient render location under videos/ (moved out right after each segment)
 
 
@@ -630,6 +632,114 @@ def _drop_take_files(t: dict[str, Any]) -> None:
                     f.unlink(missing_ok=True)
                 except OSError:
                     pass
+    raw = str(t.get("raw") or "")
+    if raw:
+        try:
+            poster_path(Path(raw)).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+# ---- 故事板树谱: one still per version, made on first use, next to its raw clip (goes away with it)
+_POSTER_LOCK = threading.Semaphore(2)
+
+
+def poster_path(raw: Path) -> Path:
+    return raw.with_name(raw.stem + "_poster.jpg")
+
+
+def take_poster(proj_dir: Path, ffmpeg: str, sid: str, key: str) -> Path | None:
+    """The middle picture of a version, small. None when the version or its file is gone."""
+    man_p = proj_dir / "manifest.json"
+    try:
+        entry = json.loads(man_p.read_text(encoding="utf-8")).get(sid)
+    except (OSError, json.JSONDecodeError):
+        return None
+    t = next((x for x in seg_takes(entry)[0] if x["key"] == key), None) if isinstance(entry, dict) else None
+    raw = Path(str((t or {}).get("raw") or ""))
+    if not t or not raw.is_file():
+        return None
+    out = poster_path(raw)
+    if out.is_file():
+        return out
+    with _POSTER_LOCK:
+        if out.is_file():
+            return out
+        tmp = out.with_name(f"{out.stem}.{uuid.uuid4().hex[:8]}.tmp.jpg")
+        at = max(0.0, int(t.get("frames") or 0) / 2 / FPS)
+        try:
+            _run([ffmpeg, "-y", "-v", "error", "-ss", f"{at:.3f}", "-i", str(raw), "-frames:v", "1",
+                  "-vf", "scale=360:360:force_original_aspect_ratio=decrease", "-q:v", "4", str(tmp)])
+            tmp.replace(out)
+        except (RuntimeError, OSError):
+            tmp.unlink(missing_ok=True)
+    return out if out.is_file() else None
+
+
+def apply_route(proj_dir: Path, ffmpeg: str, segs: list[dict[str, Any]], keep_tail: bool) -> dict[str, Any]:
+    """Put one storyboard route on the main line in one go: each card's version, its in/out point on that route, and
+    its film part cut the way this route needs it (a card shared by two routes may join its neighbours differently).
+
+    segs: the route's cards in order, {id, key, seconds, continue_prev, continue_next, ctx, ctx_next, trim?}.
+    trim = [in, out] sets the version's points (None = cleared); left out, they stay as they are. Nothing is rendered.
+    """
+    man_p = proj_dir / "manifest.json"
+    manifest = json.loads(man_p.read_text(encoding="utf-8")) if man_p.is_file() else {}
+    n = len(segs)
+    heads = [bool(s.get("continue_prev")) and i > 0 for i, s in enumerate(segs)]
+    tails = [bool(s.get("continue_next")) and i + 1 < n for i, s in enumerate(segs)]
+    chosen: list[dict[str, Any] | None] = []
+    for s in segs:
+        entry = manifest.get(safe_id(s.get("id")))
+        takes, active = seg_takes(entry) if isinstance(entry, dict) else ([], "")
+        takes = [t for t in takes if Path(str(t.get("raw") or "")).is_file()]
+        chosen.append(next((t for t in takes if t["key"] == s.get("key")), None)
+                      or next((t for t in takes if t["key"] == active), takes[-1] if takes else None))
+        if takes:
+            entry["takes"] = takes
+    outs: dict[int, int | None] = {}
+    recut = 0
+    try:
+        for i in seq_order(segs):
+            t, s = chosen[i], segs[i]
+            if not t:
+                continue
+            if isinstance(s.get("trim"), (list, tuple)) and len(s["trim"]) == 2:
+                for k, v in zip(("in_f", "out_f"), s["trim"]):
+                    if v is None:
+                        t.pop(k, None)
+                    else:
+                        t[k] = max(0, int(v))
+            frames = int(t.get("frames") or 0)
+            linked = (not heads[i] or chosen[i - 1]) and (not tails[i] or chosen[i + 1])
+            if frames and linked:  # a neighbour without a clip yet: leave the film part as it was made
+                ch = snap_ctx(s.get("ctx") or 22) if heads[i] else 0
+                ct = snap_ctx(s.get("ctx_next") or 22) if tails[i] else 0
+                srcs = ([chosen[i - 1]["key"] + (f"@{outs[i - 1]}" if outs.get(i - 1) is not None else "")] if heads[i] else []) + \
+                       ([chosen[i + 1]["key"]] if tails[i] else [])
+                need_start = i > 0 and tails[i - 1]
+                span0 = body_span(frames, ch, ct, int(round(max(0.5, float(s.get("seconds") or 5.0)) * FPS)), keep_tail,
+                                  need_start=need_start, need_end=i + 1 < n and heads[i + 1])
+                locks = [bool(ch > 0 or need_start), bool(ct > 0)]
+                a, b = trim_span(span0, t, lock_start=locks[0], lock_end=locks[1])
+                if b > a:
+                    body = Path(str(t.get("body") or "")) if t.get("body") else Path(t["raw"]).with_name(Path(t["raw"]).stem + "_body.mp4")
+                    if not body.is_file() or str(t.get("body_key") or "").split(":")[:2] != [str(a), str(b)]:
+                        trim_clip(ffmpeg, Path(t["raw"]), body, a, None, end_frame=b)
+                        recut += 1
+                    prev = srcs[0] if len(srcs) == 1 else srcs
+                    t.update(body=str(body), body_key=f"{a}:{b}:{json.dumps(prev) if srcs else ''}", ctx=ch or ct,
+                             span0=list(span0), span=[a, b], locks=locks)
+                    outs[i] = b if t.get("out_f") is not None and not locks[1] and b < span0[1] else None
+            manifest[safe_id(s.get("id"))].update(
+                active=t["key"], fp=t.get("fp", ""), raw=t["raw"], body=t.get("body", ""), body_key=t.get("body_key", ""),
+                ctx=t.get("ctx", 0), frames=t.get("frames", 0))
+    finally:  # what is cut already must be on record, also when a later one failed
+        if manifest:
+            tmp = man_p.with_suffix(".tmp")
+            tmp.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
+            tmp.replace(man_p)
+    return {"active": {safe_id(s.get("id")): t["key"] for s, t in zip(segs, chosen) if t}, "recut": recut}
 
 
 def select_take(proj_dir: Path, sid: str, key: str) -> dict[str, Any]:
@@ -1140,8 +1250,14 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
                       "seed": upd.get("seed", getattr(base, "seed", None)), "reroll": reroll,
                       "prev_key": srcs[0]["key"] if srcs else "", "ui_snap": seg.get("ui_snap")}
             takes.append(cached)
+            # versions other storyboard routes show stay, however old they are
+            held = {str(k) for k in (seq.get("keep_keys") or [])} | {new_key}
             while len(takes) > MAX_TAKES:
-                _drop_take_files(takes.pop(0))
+                old = next((t for t in takes if t["key"] not in held), None)
+                if old is None:
+                    break
+                takes.remove(old)
+                _drop_take_files(old)
         # ---- body = drop the locked frames at either end (+ optional exact length)
         body_p = out_raw.with_name(out_raw.stem + "_body.mp4")
         need_start = idx > 0 and tails[idx - 1]
@@ -1405,8 +1521,12 @@ def export_pack(ui: dict[str, Any], out_dir: Path) -> dict[str, Any]:
     if str(pub.get("prompt") or "").strip():
         texts["shared_params/prompt.txt"] = str(pub["prompt"])
     segs = [s for s in (data.get("segs") or []) if isinstance(s, dict)]
-    for i, s in enumerate(segs):
-        folder = f"segments/{i + 1:02d}"
+    cards = [(f"segments/{i + 1:02d}", s) for i, s in enumerate(segs)]
+    for k, r in enumerate(r for r in (data.get("routes") or []) if isinstance(r, dict)):  # the other storyboard routes
+        r.pop("active", None)
+        r.pop("trims", None)
+        cards += [(f"segments/route{k + 1}_{i + 1:02d}", s) for i, s in enumerate(r.get("segs") or []) if isinstance(s, dict)]
+    for folder, s in cards:
         put_list(s.get("assets"), folder)
         put(s.get("first"), folder, "first_frame")
         put(s.get("last"), folder, "last_frame")
@@ -1481,7 +1601,8 @@ def import_pack(zip_path: Path, store: Callable[[str, bytes], dict[str, Any]]) -
         pub = ui.get("pub") if isinstance(ui.get("pub"), dict) else {}
         for a in pub.get("assets") or []:
             take(a)
-        for s in ui.get("segs") or []:
+        routes = [r for r in (ui.get("routes") or []) if isinstance(r, dict)]
+        for s in [*(ui.get("segs") or []), *(s for r in routes for s in (r.get("segs") or []))]:
             if not isinstance(s, dict):
                 continue
             for a in s.get("assets") or []:

@@ -44,9 +44,19 @@
   let P = null;
   function load() {
     try { P = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); } catch (e) { P = null; }
-    if (!P || !Array.isArray(P.segs) || !P.segs.length) P = defaultProject();
-    P.segs = P.segs.map(s => newSeg(s));
-    P.pub = Object.assign({ prompt: '', assets: [], open: true }, P.pub || {});
+    setProject(P && Array.isArray(P.segs) && P.segs.length ? P : defaultProject());
+  }
+  /** P.segs is the route being edited; P.routes lists every route in order, the others with their own copy of the
+   *  cards (segs), their versions (active: card id -> key) and in/out points (trims: card id -> [in, out]).
+   *  Cards with the same id in several routes are one card on the tree: they share its versions, not its settings. */
+  function setProject(d) {
+    P = Object.assign(defaultProject(), d);
+    P.pub = Object.assign({ prompt: '', assets: [], open: true }, d.pub || {});
+    P.segs = d.segs.map(s => newSeg(s));
+    const rs = (Array.isArray(P.routes) ? P.routes : []).filter(r => r && r.id && (r.id === P.rid || (Array.isArray(r.segs) && r.segs.length)));
+    if (!rs.some(r => r.id === P.rid)) { P.rid = uid(); rs.unshift({ id: P.rid, name: '主线' }); }
+    rs.forEach(r => { if (r.id === P.rid) delete r.segs; else r.segs = r.segs.map(s => newSeg(s)); });
+    P.routes = rs;
   }
   let saveT = 0;
   const aiBusy = {};
@@ -189,13 +199,13 @@
   function segById(id) { return P.segs.find(s => s.id === id); }
   /** The seam above card i (i > 0): 'fwd' = card i continues card i-1; 'back' = card i-1 is a Before of card i
    *  (it is made after card i and ends on card i's opening); '' = hard cut. */
-  function seamDir(i) {
-    const s = P.segs[i];
+  function seamDir(i, L = P.segs) {
+    const s = L[i];
     if (!(i > 0 && s && P.contEnabled && s.cont.on)) return '';
     return s.cont.dir === 'back' ? 'back' : 'fwd';
   }
-  const contFwd = (i) => seamDir(i) === 'fwd';
-  const contBack = (i) => i + 1 < P.segs.length && seamDir(i + 1) === 'back';
+  const contFwd = (i, L = P.segs) => seamDir(i, L) === 'fwd';
+  const contBack = (i, L = P.segs) => i + 1 < L.length && seamDir(i + 1, L) === 'back';
   /** Cards that must be re-made when card i's main version changes (forward successors, Befores in front). */
   function dependents(i) {
     const out = [];
@@ -217,6 +227,7 @@
     el.innerHTML = `
       <div class="sq-head">
         <input class="sq-name" value="${H(P.name)}" title="工程名（成片文件名）" onchange="SeqUI.set('name', this.value)" />
+        ${P.routes.length > 1 ? `<select class="sq-mini sq-route" title="正在编辑哪条路线；在右边的「故事板」里能看到所有路线" onchange="SeqUI.goRoute(this.value)">${P.routes.map(r => `<option value="${r.id}" ${r.id === P.rid ? 'selected' : ''}>${H(r.name)}</option>`).join('')}</select>` : ''}
         <span class="sq-sum">${P.segs.length} 段 · 约 ${fmtS(totalSeconds())} 秒</span>
         <span class="sq-grow"></span>
         <label class="sq-chk" title="关掉后所有段都硬切，不承接上一段"><input type="checkbox" ${P.contEnabled ? 'checked' : ''} onchange="SeqUI.set('contEnabled', this.checked)" /> 段间承接</label>
@@ -237,6 +248,7 @@
       </div>`;
     // long LoRA lists: same in-list search as the main LoRA dropdowns
     if (typeof enhanceSearchSelect === 'function') el.querySelectorAll('.sq-lora-sel').forEach(sel => enhanceSearchSelect(sel));
+    paintTree();
   }
 
   /** One asset chip. In a segment (seg != null) public assets are read-only except their per-segment trim;
@@ -380,6 +392,7 @@
     const el = box(); if (!el) return;
     const bar = el.querySelector('.sq-live-slot'); if (bar) bar.innerHTML = liveBar();
     P.segs.forEach(seg => { const c = el.querySelector(`.sq-card[data-id="${seg.id}"] .sq-st`); if (c) c.outerHTML = statusChip(seg); });
+    paintTree();
   }
 
   function statusChip(seg) {
@@ -574,14 +587,15 @@
     });
     return { short: parts.map(p => p.short).filter(Boolean).join('·'), warn: parts.some(p => p.warn), txt: parts.map(p => p.txt).join('；') };
   }
-  /** Versions (any segment) made by continuing from one of `keys`, recursively: [{seg, i, t}]. */
+  /** Versions (any card of any route) made by continuing from one of `keys`, recursively: [{seg, i, t, rid}]. */
   function childrenOf(keys) {
     const out = [], seen = new Set(keys);
+    const cards = allCards();
     let front = new Set(keys);
     while (front.size) {
       const nxt = new Set();
-      P.segs.forEach((sg, i) => (sg.out?.takes || []).forEach(t => {
-        if (!seen.has(t.key) && tSrcs(t).some(x => front.has(x.key))) { seen.add(t.key); nxt.add(t.key); out.push({ seg: sg, i, t }); }
+      cards.forEach(({ seg, i, rid }) => takesOf(seg).forEach(t => {
+        if (!seen.has(t.key) && tSrcs(t).some(x => front.has(x.key))) { seen.add(t.key); nxt.add(t.key); out.push({ seg, i, t, rid }); }
       }));
       front = nxt;
     }
@@ -589,8 +603,8 @@
   }
   function listTakes(items) {
     const by = new Map();
-    items.forEach(({ i, t }) => { if (!by.has(i)) by.set(i, []); by.get(i).push('#' + t.n); });
-    return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([i, ns]) => `第 ${i + 1} 段 ${ns.join('、')}`).join('；');
+    items.forEach(({ i, t, rid }) => { const k = (rid === P.rid ? 0 : P.routes.findIndex(r => r.id === rid) + 1) * 1000 + i; if (!by.has(k)) by.set(k, { i, rid, ns: [] }); by.get(k).ns.push('#' + t.n); });
+    return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([, { i, rid, ns }]) => (rid === P.rid ? '' : `「${P.routes.find(r => r.id === rid)?.name || ''}」`) + `第 ${i + 1} 段 ${ns.join('、')}`).join('；');
   }
   /** Small dialog with several answers; resolves with the chosen value (null = closed). */
   function askChoice(title, html, buttons) {
@@ -736,6 +750,90 @@
     };
   }
 
+  // ------------------------------------------------------------------ routes (故事板: several ways through the cards)
+  let outs = {};          // card id -> its entry from /api/seq/status, also for cards of other routes
+  let switching = false;  // a route change is being applied
+  const clone = o => JSON.parse(JSON.stringify(o));
+  const segsOf = r => (r.id === P.rid ? P.segs : r.segs);
+  const curRoute = () => P.routes.find(r => r.id === P.rid);
+  const outOf = s => s.out || outs[s.id] || null;
+  const takesOf = s => outOf(s)?.takes || [];
+  const mainTake = s => { const o = outOf(s); return (o?.takes || []).find(t => t.key === o.active) || null; };
+  /** The version card s shows on route r (the current route's are the main versions; a deleted one falls back). */
+  const routeTake = (r, s) => (r.id !== P.rid && takesOf(s).find(t => t.key === r.active?.[s.id])) || mainTake(s);
+  /** Every card once, with its place: on the current route if it is there, else on the first route that has it. */
+  function allCards() {
+    const seen = new Set(), out = [];
+    [curRoute(), ...P.routes.filter(r => r.id !== P.rid)].forEach(r => segsOf(r).forEach((seg, i) => {
+      if (!seen.has(seg.id)) { seen.add(seg.id); out.push({ seg, i, rid: r.id }); }
+    }));
+    return out;
+  }
+  const bare = s => { const c = clone(s); delete c.out; delete c._runSaved; return c; };
+  /** What the current route has to remember when another one takes over the main line. */
+  function marks() {
+    const active = {}, trims = {};
+    P.segs.forEach(s => { const t = mainTake(s); if (t) { active[s.id] = t.key; trims[s.id] = [t.in_f ?? null, t.out_f ?? null]; } });
+    return { active, trims };
+  }
+  /** Backend: these cards, in this order and with these versions, are the main line now. */
+  function applyRoute(list, active, trims) {
+    const segments = list.map((s, i) => ({ id: s.id, key: active?.[s.id] || '', seconds: Number(s.seconds) || 5,
+      continue_prev: contFwd(i, list), continue_next: contBack(i, list), ctx: s.cont.ctx, ctx_next: contBack(i, list) ? list[i + 1].cont.ctx : 0,
+      ...(trims?.[s.id] ? { trim: trims[s.id] } : {}) }));
+    return apiJson('/api/seq/route/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project_id: P.projectId, segments, keep_tail: !!P.keepTail }) });
+  }
+  /** Leave the current route (kept as it is) for route r, or for the new route r = {id, name, segs, active, trims}. */
+  async function enterRoute(r) {
+    if (switching) return false;
+    if (live?.running) { toast('正在出片，等这次跑完再切换路线'); return false; }
+    switching = true;
+    const from = P.projectId, m = marks();   // taken now: a poll during the request already brings the new versions
+    try { await applyRoute(r.segs, r.active, r.trims); } catch (e) { toast('切换路线失败：' + (e.message || e)); return false; } finally { switching = false; }
+    if (P.projectId !== from) return false;
+    Object.assign(curRoute(), m, { segs: P.segs.map(bare) });
+    if (!P.routes.includes(r)) P.routes.splice(P.routes.indexOf(curRoute()) + 1, 0, r);
+    P.segs = r.segs.map(s => newSeg(s));
+    P.rid = r.id; delete r.segs;
+    P.segs.forEach(s => { const e = outs[s.id]; if (e) s.out = Object.assign({}, e, r.active?.[s.id] ? { active: r.active[s.id] } : {}); });
+    Object.keys(viewTake).forEach(k => delete viewTake[k]);
+    hidePop(); save(); render(); await refreshStatus();
+    return true;
+  }
+  function branchName() {
+    const have = new Set(P.routes.map(r => r.name));
+    let n = P.routes.length; while (have.has(`分支 ${n}`)) n += 1;
+    return `分支 ${n}`;
+  }
+  /** Change a card list without turning finished cards into 参数已改 just because a seam next to them changed. */
+  function keepClean(list, change) {
+    const real = P.segs;
+    const clean = new Set(list.filter(s => s.lastSig && real.includes(s) ? s.lastSig === sigOf(s) : false).map(s => s.id));
+    const next = change();
+    P.segs = next;
+    try { for (let k = 0; k < 2; k++) next.forEach(s => { if (clean.has(s.id)) s.lastSig = sigOf(s); }); } finally { P.segs = real; }
+    return next;
+  }
+  /** The settings on card s are not the ones its main version was made with. */
+  function edited(s) {
+    const snap = mainTake(s)?.ui_snap; if (!snap) return false;
+    const pick = o => JSON.stringify([o.type, Number(o.seconds), o.prompt || '', o.neg || '', o.first?.path || '', o.last?.path || '',
+      (o.assets || []).map(a => [a.path, a.size, a.start || 0, a.end ?? null]), o.ov || {}, o.refmods || [], o.audio?.mode, o.audio?.src || '']);
+    return pick(s) !== pick(snap);
+  }
+  const focusCard = id => setTimeout(() => {
+    const ta = document.querySelector(`.sq-ta[data-seg="${id}"]`); if (!ta) return;
+    ta.closest('.sq-card')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); ta.focus({ preventScroll: true });
+  }, 30);
+  let tree = null;        // the 故事板 view (segments-tree.js), made when it is first shown
+  function paintTree() {
+    if (!window.SeqTree || !P) return;
+    tree = tree || window.SeqTree.create({ H, FPS, fmtS, toast, api: () => api, project: () => P, segsOf, routeTake, takesOf, mainTake, effOut, seamDir,
+      statusChip, chainStale, outHtml, lineage, hud: () => (live?.running ? hudInfo(live.hud).frac : 0), live: () => live });
+    tree.paint();
+  }
+
   // ------------------------------------------------------------------ 串播 (play the film without exporting)
   let film = null;        // the project's 精确预览 {url, sig, color, bridge, keep_tail}, from /api/seq/status
   let player = null;      // the open player: {refresh()}
@@ -764,11 +862,11 @@
         dur: span ? (span[1] - span[0]) / FPS : Number(s.seconds) || 5, warn };
     });
   }
-  function openPlayer() {
+  function openPlayer(range) {
     let items = playItems();
-    if (!items.some(x => x.ok)) return toast('还没有任何一段出过片，没法串播');
+    if (!items.some(x => x.ok && (!range || (x.i >= range[0] && x.i <= range[1])))) return toast('还没有任何一段出过片，没法串播');
     const n = items.length;
-    let lo = 0, hi = n - 1;            // chosen range (card indexes, both kept)
+    let [lo, hi] = range || [0, n - 1];            // chosen range (card indexes, both kept)
     let mode = 'quick';                // quick = the segments one after another; exact = the 精确预览 file
     let k = -1, playing = false, tok = 0, seam = null, loop = false, raf = 0, waiting = 0, waitRun = 0, ended = false;
     const ov = document.createElement('div');
@@ -1032,7 +1130,7 @@
         <b class="mono sq-ed-now" data-i18n-skip></b><span class="sq-grow"></span>
         <label class="sq-chk">音量 <input type="range" data-act="vol" min="0" max="1" step="0.05" value="1" /></label></div>
       <div class="sq-row">
-        ${kb('in', '入点 = 这一帧 (I)', '成片从现在看到的这一帧开始')}${kb('out', '出点 = 这一帧 (O)', '成片到现在看到的这一帧结束，这一帧会保留')}${kb('drop', '结尾退 17 帧', '结尾跑偏了：出点往前挪 17 帧，下一段从那里重新接（原片完整保留）')}${kb('whole', '恢复整段', '回到整段（原片一直都在）')}
+        ${kb('in', '入点 = 这一帧 (I)', '成片从现在看到的这一帧开始')}${kb('out', '出点 = 这一帧 (O)', '成片到现在看到的这一帧结束，这一帧会保留')}${kb('drop', '结尾退 17 帧', '结尾跑偏了：出点往前挪 17 帧，下一段从那里重新接（原片完整保留）')}${kb('whole', '恢复整段', '回到整段（原片一直都在）')}${kb('fork', '⑂ 从这一帧分叉', '新开一条路线，从现在看到的这一帧接着拍；现在这条路线不变')}
         <span class="sq-grow"></span><span class="sq-sub sq-ed-sum"></span></div>
       <div class="sq-row"><span class="sq-sub sq-play-note"></span><span class="sq-grow"></span>${kb('ok', '确定', '按出入点重新裁这个版本（Enter）', 'btn-blue')}</div></div>`;
     document.body.appendChild(ov);
@@ -1112,13 +1210,13 @@
       tl.querySelector('.sq-play-h.a').classList.toggle('lock', !!t.locks?.[0]); tl.querySelector('.sq-play-h.b').classList.toggle('lock', !!t.locks?.[1]);
       text('[data-act=play]', playing ? '⏸ 暂停播放' : '▶ 播放');
       text('.sq-ed-sum', `成片用第 ${a + 1}–${b} 帧 · 共 ${b - a} 帧 · ${fmtS((b - a) / FPS)} 秒`);
-      $('[data-act=in]').disabled = !t.span0 || !!t.locks?.[0]; $('[data-act=out]').disabled = $('[data-act=drop]').disabled = !t.span0 || !!t.locks?.[1];
+      $('[data-act=in]').disabled = !t.span0 || !!t.locks?.[0]; $('[data-act=out]').disabled = $('[data-act=drop]').disabled = $('[data-act=fork]').disabled = !t.span0 || !!t.locks?.[1];
       $('[data-act=whole]').disabled = a === s0 && b === e0;
       $('[data-act=main]').classList.toggle('hidden', key === s.out?.active); $('[data-act=main]').disabled = !!live?.running || busy;
       const ks = dirtyKeys(), act = s.out?.active, at = takeOf(act);
       // the next segment hangs on the main version's out point: say so before saving
       const d = draft[act], eff = d && at && !at.locks?.[1] && d[1] < base(at)[1] ? d[1] : null;
-      const redo = d && dirty(act) && eff !== effOut(at) ? dependents(idx()).filter(contFwd).map(j => j + 1) : [];
+      const redo = d && dirty(act) && eff !== effOut(at) ? dependents(idx()).filter(j => contFwd(j)).map(j => j + 1) : [];
       $('[data-act=ok]').disabled = busy || (!!ks.length && !!live?.running);
       text('[data-act=ok]', busy ? '正在裁剪…' : '确定');
       text('.sq-play-note', live?.running && ks.length ? '正在出片，等这次跑完才能保存' : redo.length ? `⚠ 出点变了：确定后，接着它的第 ${redo.join('、')} 段会勾上运行，要重跑` : ks.length ? '还没保存，点确定才生效' : '看的是完整原片；剪掉的部分随时能找回');
@@ -1132,6 +1230,14 @@
       in: () => mark(0, f), out: () => mark(1, f),
       drop: () => { mark(1, cut()[1] - 1 - 17); show(cut()[1] - 1); }, whole: () => { const b = base(T()); setCut(b[0], b[1]); },
       main: async () => { await api.pickTake(id, key); paint(); },
+      fork: async () => {
+        const t = T(), [s0, e0] = base(t);
+        if (dirtyKeys().length) return toast('先点确定保存出入点，或者恢复整段，再分叉');
+        if (key !== segById(id)?.out?.active) return toast('先把这个版本设为主线，再从它分叉');
+        if (!t.span0 || t.locks?.[1]) return toast('这个版本的结尾锁在下一段开头上，不能从中间分叉');
+        if (f < s0 || f >= e0) return toast('这一帧不在成片范围里，换一帧再分叉');
+        if (await api.fork(id, f + 1 < e0 ? f + 1 : null)) close();
+      },
     };
     // by key position (e.code), so the shortcuts also work while a Chinese input method is on
     const KEYS = { KeyD: 'b1', KeyF: 'f1', KeyI: 'in', KeyO: 'out', KeyQ: 'toA', KeyW: 'toB', Space: 'play', Enter: 'ok', NumpadEnter: 'ok', Escape: 'close' };
@@ -1211,7 +1317,9 @@
   }
   async function refreshStatus() {
     try {
-      const d = await apiJson('/api/seq/status?project_id=' + encodeURIComponent(P.projectId));
+      const pid = P.projectId, rid = P.rid;
+      const d = await apiJson('/api/seq/status?project_id=' + encodeURIComponent(pid));
+      if (switching || P.projectId !== pid || P.rid !== rid) return;   // the answer is about the route that was just left
       const was = !!live?.running;
       const prevCur = live?.current;
       live = d.progress ? Object.assign(d.progress, { now: d.now || Date.now() / 1000 }) : null;
@@ -1220,6 +1328,7 @@
       if (was !== !!live?.running) schedulePoll();
       paintLive();
       let changed = false;
+      outs = Object.fromEntries((d.segments || []).map(e => [e.id, e]));
       const ids = new Set((d.segments || []).map(e => e.id));
       P.segs.forEach(s => { if (s.out && !ids.has(s.id)) { s.out = null; changed = true; } });  // every version deleted
       (d.segments || []).forEach(e => {
@@ -1229,8 +1338,23 @@
         if (!s.out || s.out._k !== key) { s.out = Object.assign({}, e, { _k: key }); changed = true; }
       });
       if (changed) { save(); if (!box()?.contains(document.activeElement)) render(); }
+      paintTree();
       player?.refresh(); editor?.refresh();
     } catch (e) { /* backend older than this file */ }
+  }
+
+  /** 复用参数 of a 多段 record. A record of this same project goes back into the route it was made on, or a new one:
+   *  the project's other routes stay. */
+  function restoreUi(ui) {
+    if (ui.projectId !== P.projectId) return setProject(ui);
+    const old = P.routes, m = marks(), left = { ...curRoute(), ...m, segs: P.segs.map(bare) };
+    const rid = old.some(r => r.id === ui.rid) ? ui.rid : (!ui.rid && old.length === 1 ? P.rid : '');
+    const into = rid || uid(), was = old.find(r => r.id === into), sel = into === P.rid ? m : { active: was?.active || {}, trims: was?.trims || {} };
+    const routes = old.map(r => (r.id === P.rid ? left : r));
+    if (!rid) routes.push({ id: into, name: branchName(), segs: ui.segs });
+    setProject({ ...ui, rid: into, routes });
+    const pid = P.projectId;
+    applyRoute(P.segs, sel.active, sel.trims).catch(e => toast('切换路线失败：' + (e.message || e))).finally(() => { if (P.projectId === pid) refreshStatus(); });
   }
 
   // ------------------------------------------------------------------ public API
@@ -1376,7 +1500,7 @@
       if (ctx === 'pub') {
         if (!confirm('删除这个公共素材？所有段都会去掉它，后面素材的编号会往前补。')) return;
         P.pub.assets = P.pub.assets.filter(a => a.id !== aid);
-        P.segs.forEach(s => { delete s.pubTrim[aid]; if (s.audio.src === aid) s.audio.src = ''; });
+        P.routes.forEach(r => segsOf(r).forEach(s => { delete s.pubTrim[aid]; if (s.audio.src === aid) s.audio.src = ''; }));
       } else {
         const s = segById(segId); if (!s) return;
         s.assets = s.assets.filter(a => a.id !== aid);
@@ -1463,7 +1587,7 @@
       exportRange = range; exportPreview = preview; exportMode = true;
       try { await submitGeneration(); } finally { exportMode = false; exportPreview = false; exportRange = null; }
     },
-    playFilm() { openPlayer(); },
+    playFilm(range) { openPlayer(range); },
     viewTake(id, key) { viewTake[id] = key; render(); },
     // ---- 出入点 (Local): in/out per version; the raw clip is never touched
     async _trim(id, key, upd) {
@@ -1484,30 +1608,134 @@
     },
     editTake(id, key) { openEditor(id, key); },
     async pickTake(id, key) {
-      const s = segById(id); if (!s || !s.out) return;
+      const s = segById(id); if (!s || !s.out || switching) return;
       if (live?.running) return toast('正在出片，等这次跑完再切换版本');
-      try {
-        await apiJson('/api/seq/take/select', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ project_id: P.projectId, seg_id: id, key }) });
-      } catch (e) { return toast('切换失败：' + (e.message || e)); }
-      const t = (s.out.takes || []).find(x => x.key === key);
-      if (t?.ui_snap) SNAP_KEYS.forEach(k => { if (k in t.ui_snap && t.ui_snap[k] !== null) s[k] = JSON.parse(JSON.stringify(t.ui_snap[k])); });
-      s.lastSig = sigOf(s);
-      s.out.active = key; delete viewTake[id];
-      // segments continuing from this one were made from the old version: tick them so the next run re-renders them
-      const i = P.segs.indexOf(s);
-      const redo = [];
-      dependents(i).forEach(j => { P.segs[j].run = true; redo.push(j + 1); });
+      const i = P.segs.indexOf(s), t = takesOf(s).find(x => x.key === key); if (!t) return;
+      // what continues from this card goes along: a version already made from the new one is picked, else it re-runs
+      const plan = new Map([[i, t]]), redo = [];
+      const on = j => plan.get(j) || mainTake(P.segs[j]);
+      const fits = (x, j) => [contFwd(j) ? j - 1 : -1, contBack(j) ? j + 1 : -1].filter(k => k >= 0).every(k => {
+        const nb = on(k), src = tSrcs(x).find(q => q.sid === P.segs[k].id);
+        return nb && src && !src.gone && src.key === nb.key && (src.dir !== 'prev' || (src.out ?? null) === effOut(nb));
+      });
+      dependents(i).forEach(j => {
+        if (redo.length && !plan.has(j > i ? j - 1 : j + 1)) { redo.push(j); return; }
+        const ok = takesOf(P.segs[j]).filter(x => fits(x, j)), now = mainTake(P.segs[j]);
+        if (ok.length) plan.set(j, ok.includes(now) ? now : ok[ok.length - 1]); else redo.push(j);
+      });
+      const moved = [...plan].filter(([j, x]) => x !== mainTake(P.segs[j]));
+      const lost = moved.filter(([j]) => edited(P.segs[j])).map(([j]) => j + 1).sort((a, b) => a - b);
+      if (lost.length && !confirm(`第 ${lost.join('、')} 段有改了还没跑的内容，切换后会换回那个版本出片时的提示词和设置。继续？`)) return;
+      const next = P.segs.map(x => ({ ...x, cont: { ...x.cont } }));
+      moved.forEach(([j, x]) => {
+        if (!x.ui_snap) return;
+        // a card the one above ends on (倒接) keeps that seam: the version was made before it existed
+        const keepSeam = seamDir(j) === 'back';
+        SNAP_KEYS.forEach(k => { if (k in x.ui_snap && x.ui_snap[k] !== null && !(k === 'cont' && keepSeam)) next[j][k] = clone(x.ui_snap[k]); });
+      });
+      const active = Object.fromEntries(P.segs.map((x, j) => [x.id, on(j)?.key || '']));
+      switching = true;
+      try { await applyRoute(next, active, null); } catch (e) { return toast('切换失败：' + (e.message || e)); } finally { switching = false; }
+      moved.forEach(([j]) => SNAP_KEYS.forEach(k => { P.segs[j][k] = next[j][k]; }));
+      moved.sort((a, b) => a[0] - b[0]).forEach(([j, x]) => { const c = P.segs[j]; c.out.active = x.key; delete viewTake[c.id]; });
+      moved.forEach(([j]) => { P.segs[j].lastSig = sigOf(P.segs[j]); });
+      redo.forEach(j => { P.segs[j].run = true; });
+      delete viewTake[id];
       save(); render(); refreshStatus();
-      toast(`第 ${i + 1} 段主线换成 #${t?.n || ''}` + (redo.length ? `；承接它的第 ${redo.join('、')} 段已勾上运行，点生成会重跑并重新拼接` : '；点生成会重新拼接成片'));
+      const along = moved.map(([j]) => j).filter(j => j !== i).map(j => j + 1), again = redo.map(j => j + 1).sort((a, b) => a - b);
+      toast(`第 ${i + 1} 段主线换成 #${t.n || ''}` + (along.length ? `；第 ${along.join('、')} 段跟着换成了接它的版本` : '')
+        + (again.length ? `；承接它的第 ${again.join('、')} 段已勾上运行，点生成会重跑` : ''));
     },
+    // ---- 故事板 routes
+    paintTree,
+    treeView(on) { paintTree(); tree?.show(on); },
+    async goRoute(rid) {
+      const r = P.routes.find(x => x.id === rid);
+      if (!r || rid === P.rid) return true;
+      const ok = await enterRoute(r);
+      if (!ok) render();   // the dropdown goes back to the route that is still current
+      return ok;
+    },
+    renameRoute(rid) {
+      const r = P.routes.find(x => x.id === rid); if (!r) return;
+      const v = prompt('路线名称', r.name); if (v == null || !v.trim()) return;
+      r.name = v.trim().slice(0, 40); save(); render();
+    },
+    /** A new route that shares everything up to card id and goes on from there; cut = frame it is cut at (null = its end). */
+    async fork(id, cut) {
+      const i = P.segs.findIndex(s => s.id === id); if (i < 0) return false;
+      const s = P.segs[i], t = mainTake(s);
+      if (!t) { toast(`第 ${i + 1} 段还没有成片，出片后才能从它分叉`); return false; }
+      const m = marks();
+      const n = newSeg({ type: s.type === 'r2v' ? 'r2v' : 't2v', seconds: s.seconds, cont: { ctx: 22, mode: 'guide', redraw: 0.1, ...s.cont, on: true, dir: 'fwd' }, ov: clone(s.ov), refmods: clone(s.refmods || []) });
+      const segs = keepClean(P.segs, () => [...P.segs.slice(0, i + 1).map(x => { const c = clone(x); c.run = !outOf(x) && x.run; c.collapsed = true; return c; }), n]);
+      if (cut != null) m.trims[id] = [t.in_f ?? null, cut];
+      const name = branchName();
+      if (!P.contEnabled) P.contEnabled = true;
+      const ok = await enterRoute({ id: uid(), name, segs, ...m });
+      if (ok) { tree?.select(n.id); focusCard(n.id); toast(`已新开「${name}」：从第 ${i + 1} 段${cut != null ? `第 ${cut} 帧` : '结尾'}接着拍。写好提示词点生成，原来的路线不变`); }
+      return ok;
+    },
+    /** A new route where card id is made again between the same neighbours: every joined seam stays locked. */
+    async retake(id) {
+      const i = P.segs.findIndex(s => s.id === id); if (i < 0) return false;
+      const s = P.segs[i], nx = P.segs[i + 1];
+      const up = !!seamDir(i), down = !!nx && !!seamDir(i + 1);
+      if (!up && !down) { toast('这一段和前后都是硬切，不用锁接缝，点「再抽一次」就行'); return false; }
+      const miss = [up && !mainTake(P.segs[i - 1]) ? i : 0, down && !mainTake(nx) ? i + 2 : 0].filter(Boolean);
+      if (miss.length) { toast(`第 ${miss.join('、')} 段还没有成片，没法锁住接缝`); return false; }
+      const base = { ctx: 22, mode: 'guide', redraw: 0.1 };
+      const n = newSeg({ ...bare(s), id: uid(), lastSig: '', run: true, reroll: false, collapsed: false, cont: { ...base, ...s.cont, on: up, dir: 'fwd' } });
+      const segs = keepClean(P.segs, () => P.segs.map((x, j) => {
+        if (j === i) return n;
+        const c = clone(x); c.run = !outOf(x) && x.run; c.collapsed = true;
+        if (j === i + 1 && down) c.cont = { ...base, ...c.cont, on: true, dir: 'back' };
+        return c;
+      }));
+      const name = branchName();
+      const ok = await enterRoute({ id: uid(), name, segs, ...marks() });
+      if (ok) {
+        tree?.select(n.id); focusCard(n.id);
+        toast(`已新开「${name}」重做第 ${i + 1} 段：` + [up ? `开头锁住第 ${i} 段的结尾` : '', down ? `结尾锁住第 ${i + 2} 段的开头` : ''].filter(Boolean).join('，') + '。改好提示词点生成，前后的片都不动');
+      }
+      return ok;
+    },
+    async delRoute(rid) {
+      const r = P.routes.find(x => x.id === rid); if (!r) return;
+      if (P.routes.length < 2) return toast('只剩这一条路线了，不能删');
+      if (live?.running) return toast('正在出片，等这次跑完再删路线');
+      const others = P.routes.filter(x => x.id !== rid), shared = new Set(others.flatMap(x => segsOf(x).map(s => s.id)));
+      const own = segsOf(r).filter(s => !shared.has(s.id)), clips = own.flatMap(s => takesOf(s).map(t => ({ sid: s.id, key: t.key })));
+      const pick = await askChoice('删除路线', `删除「${H(r.name)}」？和别的路线共用的段不受影响。` + (clips.length ? `<br><br>只有这条路线在用的视频：<b>${clips.length}</b>。一起删掉的话，缓存和画廊里的都会删除，<b>删了不能恢复</b>；留着的话文件还占着硬盘，但故事板上看不到了。` : ''),
+        [{ label: '取消', value: null }, ...(clips.length ? [{ label: '只删路线，视频留着', value: 'keep' }, { label: '连视频一起删', value: 'all', cls: 'btn-red' }] : [{ label: '删除', value: 'keep', cls: 'btn-red' }])]);
+      if (!pick || !P.routes.includes(r)) return;
+      if (rid === P.rid) { const at = P.routes.indexOf(r); if (!(await enterRoute(P.routes[at - 1] || P.routes[at + 1]))) return; }
+      P.routes = P.routes.filter(x => x !== r);
+      let bad = 0;
+      if (pick === 'all') for (const c of clips) {
+        try {
+          await apiJson('/api/seq/take/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ project_id: P.projectId, seg_id: c.sid, key: c.key, cascade: false }) });
+        } catch (e) { bad += 1; }
+      }
+      save(); render(); await refreshStatus();
+      if (pick === 'all') globalThis.refreshGalleryAfterDelete?.();
+      toast(bad ? `路线已删除，但有 ${bad} 个视频没删掉` : `已删除「${r.name}」`);
+    },
+    exportTo(id) {
+      const i = P.segs.findIndex(s => s.id === id); if (i < 0) return;
+      exportRange = [1, i + 1];
+      return api.exportFilm(true);
+    },
+    editCard(id) { const s = segById(id); if (!s) return; s.collapsed = false; save(); render(); focusCard(id); },
     async delTake(id, key) {
       const s = segById(id); if (!s || !s.out) return;
       if (live?.running) return toast('正在出片，等这次跑完再删版本');
       const i = P.segs.indexOf(s);
       const t = (s.out.takes || []).find(x => x.key === key); if (!t) return;
-      const kids = childrenOf([key]);
-      const head = `删除第 ${i + 1} 段 #${t.n}${key === s.out.active ? '（主线）' : ''}？<br>会删掉它的缓存文件和画廊里出过的这一段视频，<b>删了不能恢复</b>。`;
+      const kids = childrenOf([key]), users = P.routes.filter(r => r.id !== P.rid && r.active?.[id] === key);
+      const head = `删除第 ${i + 1} 段 #${t.n}${key === s.out.active ? '（主线）' : ''}？<br>会删掉它的缓存文件和画廊里出过的这一段视频，<b>删了不能恢复</b>。`
+        + (users.length ? `<br><b>「${H(users.map(r => r.name).join('」「'))}」也在用这个版本。</b>` : '');
       const pick = kids.length
         ? await askChoice('删除版本', `${head}<br><br>下面这些版本是接着它出的：<br><b>${H(listTakes(kids))}</b><br>要一起删掉吗？保留的话会标成「接的版本已删除」。`,
             [{ label: '取消', value: null }, { label: '保留它们，只删这个', value: 'keep' }, { label: '一起删除', value: 'all', cls: 'btn-red' }])
@@ -1616,7 +1844,7 @@
         } else if (a === 'expand' || a === 'fold') {
           P.segs.forEach(s => { s.collapsed = a === 'fold'; }); save(); render();
         } else if (a === 'new') {
-          if (confirm('新建空工程？当前工程会被替换（建议先导出）。')) { P = defaultProject(); save(); render(); }
+          if (confirm('新建空工程？当前工程会被替换（建议先导出）。')) { setProject(defaultProject()); save(); render(); refreshStatus(); }
         }
         off();
       });
@@ -1651,9 +1879,7 @@
         if (!resp.ok) throw new Error(res.detail || `请求失败 (${resp.status})`);
         const d = res.ui || {};
         if (!Array.isArray(d.segs)) throw new Error('工程包里没有段落');
-        P = Object.assign(defaultProject(), d);
-        P.pub = Object.assign({ prompt: '', assets: [], open: true }, d.pub || {});
-        P.segs = d.segs.map(x => newSeg(x));
+        setProject(d);
         save(); render(); refreshStatus();
         toast(`已导入工程「${P.name}」：${P.segs.length} 段 · ${res.files} 个素材` + (res.missing?.length ? `；缺少：${res.missing.join('、')}` : ''));
       } catch (err) {
@@ -1664,9 +1890,7 @@
       let d;
       try { d = JSON.parse(txt); } catch (e) { return toast('不是有效的 JSON'); }
       if (d && Array.isArray(d.segs)) {
-        P = Object.assign(defaultProject(), d);
-        P.pub = Object.assign({ prompt: '', assets: [], open: true }, d.pub || {});
-        P.segs = d.segs.map(s => newSeg(s));
+        setProject(d);
       }
       else {
         const shots = Array.isArray(d) ? d : (d?.shots || []);
@@ -1746,9 +1970,11 @@
       if (forSubmit && !film) { P.segs.forEach(s => { if (s.run) { s.lastSig = sigOf(s); s.reroll = false; } }); save(); }
       const ui = JSON.parse(JSON.stringify(P));
       ui.segs.forEach(s => { delete s.out; });
+      delete ui.routes;   // a run belongs to one route; ui.rid says which (see restoreUi)
       const cl = P.pub.contLora;
       return { project_id: P.projectId, project_name: P.name, keep_tail: !!P.keepTail,
-        cont_lora: cl && cl.file ? { file: cl.file, strength: Number(cl.strength ?? 0.5) } : null, seam_color: P.seamColor !== false, seam_bridge: P.seamBridge !== false, segments: segs, ui, export_film: film, export_preview: film && exportPreview, export_range: film && exportRange ? exportRange : null };
+        cont_lora: cl && cl.file ? { file: cl.file, strength: Number(cl.strength ?? 0.5) } : null, seam_color: P.seamColor !== false, seam_bridge: P.seamBridge !== false, segments: segs, ui, export_film: film, export_preview: film && exportPreview, export_range: film && exportRange ? exportRange : null,
+        keep_keys: [...new Set(P.routes.filter(r => r.id !== P.rid).flatMap(r => Object.values(r.active || {})))] };
     },
     /** Gallery「复用参数」: restore a 多段 run exactly, or turn an old single-mode / storyboard task into segments. */
     fromParams(p) {
@@ -1763,9 +1989,9 @@
       };
       const frameOf = (raw) => raw ? asAsset(raw) : null;
       const sub = p.video_submode || 'standard';
-      if (sub === 'seq' && p.seq?.ui) { P = Object.assign(defaultProject(), p.seq.ui); P.segs = p.seq.ui.segs.map(s => newSeg(s)); }
+      if (sub === 'seq' && p.seq?.ui) restoreUi(p.seq.ui);
       else {
-        P = defaultProject();
+        setProject(defaultProject());
         if (sub === 'seq' && Array.isArray(p.seq?.segments)) {
           P.name = p.seq.project_name || P.name; P.keepTail = p.seq.keep_tail !== false;
           P.segs = p.seq.segments.map(sg => {

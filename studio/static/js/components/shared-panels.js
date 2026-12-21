@@ -799,6 +799,7 @@ export function mountStage() {
   }
   const tpl = document.getElementById('tplStage');
   if (host && tpl) host.innerHTML = tpl.innerHTML;
+  globalThis.SeqUI?.paintTree?.();  // Local: 多段 故事板 lives in the stage
   ['swap', 'video', 'image', 'upscale'].forEach(k => document.getElementById('st-' + k)?.classList?.toggle('hidden', k !== task));
   invokeAction('renderActiveStage');
   invokeAction('renderGallery');

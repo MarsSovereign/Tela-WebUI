@@ -181,3 +181,51 @@ body.vid-seq #p-video button[onclick="telaInsertDialog('pVidPrompt')"] { display
 .sq-ed-takes { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .sq-ed-now { font-size: 14px; min-width: 150px; margin-left: 6px; }
 .sq-ed-now.out { color: var(--ink-3); }
+
+/* ---- 故事板树谱 (segments-tree.js) ---- */
+.stage-view-seg, .seq-tree { display: none; }
+body.vid-seq #proView .stage-card:has(#st-video:not(.hidden)) .stage-view-seg { display: flex; align-self: flex-start; }
+body.vid-seq.seq-tree-on #proView .stage-card:has(#st-video:not(.hidden)) .seq-tree { display: flex; }
+body.vid-seq.seq-tree-on #proView .stage-card:has(#st-video:not(.hidden)) :is(#st-video, .stage-gal) { display: none; }
+.stage-view-seg .seg-item { padding: 4px 16px; }
+.seq-tree { flex-direction: column; gap: 8px; min-height: 0; }
+#proView .stage-card:has(.seq-tree.big) { z-index: 998; }
+body.vid-seq.seq-tree-on #proView .stage-card:has(#st-video:not(.hidden)) .seq-tree.big { position: fixed; inset: 0; z-index: 900; background: var(--surface); padding: 12px; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 340px; }
+.seq-tree.big .sqt-bar { grid-column: 1 / -1; padding-right: 40px; }
+.sqt-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sqt-routes { max-width: 150px; }
+.sqt-z { min-width: 38px; text-align: center; }
+.sqt-view { position: relative; overflow: hidden; height: clamp(280px, 50vh, 620px); border: 1px solid var(--line); border-radius: 10px; background: var(--soft); cursor: grab; touch-action: none; user-select: none; }
+.seq-tree.big .sqt-view { height: auto; min-height: 0; }
+.sqt-view.drag { cursor: grabbing; }
+.sqt-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.sqt-lines { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.sqt-lines path { fill: none; stroke: var(--ink-3); stroke-width: 2; opacity: .55; }
+.sqt-lines path.on { stroke: var(--blue); stroke-width: 3; opacity: 1; }
+.sqt-lines path.cut, .sqt-lines path.next { stroke-dasharray: 6 5; }
+.sqt-lines path.next { stroke: var(--blue); opacity: .7; }
+.sqt-lines text { fill: var(--ink-2); font-size: 11px; paint-order: stroke; stroke: var(--soft); stroke-width: 4px; }
+.sqt-card { position: absolute; width: 176px; height: 158px; box-sizing: border-box; padding: 0; border: 1.5px solid var(--line-hover); border-radius: 10px; background: var(--surface); color: var(--ink); cursor: pointer; opacity: .62; text-align: left; transition: opacity .15s, border-color .15s; }
+.sqt-card:hover { opacity: 1; }
+.sqt-card.on { opacity: 1; border-color: var(--blue); }
+.sqt-card.pile { box-shadow: 3px 3px 0 -1px var(--soft), 3px 3px 0 0 var(--line-hover), 6px 6px 0 -1px var(--soft), 6px 6px 0 0 var(--line-hover); }
+.sqt-card.stale { border-color: var(--amber); }
+.sqt-card.ghost { border-style: dashed; border-color: var(--ink-3); }
+.sqt-card.ghost.on, .sqt-more { border-color: var(--blue) !important; opacity: 1; }
+.sqt-card.sel { outline: 3px solid var(--blue); outline-offset: 2px; }
+.sqt-pic { position: relative; height: 100px; border-radius: 8px 8px 0 0; overflow: hidden; background: #0b0f17; }
+.sqt-card.ghost .sqt-pic { background: transparent; }
+.sqt-pic img, .sqt-pic video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.sqt-pic video { opacity: 0; background: #0b0f17; } .sqt-pic video.on { opacity: 1; }
+.sqt-none { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--ink-3); font-size: 12px; }
+.sqt-prog { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--blue); }
+.sqt-l1 { display: flex; align-items: center; gap: 5px; padding: 5px 8px 0; font-size: 12px; white-space: nowrap; }
+.sqt-l2 { padding: 2px 8px; font-size: 11px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sqt-names { position: absolute; right: -6px; top: -10px; display: flex; gap: 3px; }
+.sqt-names button { border: 1px solid var(--line-hover); border-radius: 99px; padding: 1px 8px; font-size: 11px; background: var(--surface); color: var(--ink-2); cursor: pointer; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sqt-names button.on { background: var(--blue); border-color: var(--blue); color: #fff; }
+.sqt-more { display: flex; align-items: center; justify-content: center; font-size: 13px; color: var(--blue); background: transparent; }
+.sqt-info { display: flex; flex-direction: column; gap: 6px; }
+.seq-tree.big .sqt-info { overflow: auto; }
+.sqt-prompt { font-size: 12px; color: var(--ink-2); white-space: pre-wrap; max-height: 5.2em; overflow: auto; }
+.sqt-l1 > .sq-sub:not(.mono) { overflow: hidden; text-overflow: ellipsis; min-width: 0; }

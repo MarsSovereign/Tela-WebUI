@@ -173,7 +173,7 @@ test('English covers Chinese keys and complete source phrases',()=>{
   const html=readFrontendCorpus().replace(/<div class="language-switch"[\s\S]*?<\/div>/,'');
   for(const phrase of html.match(/[\u3400-\u9fff]+/g)||[]) assert.ok(Object.hasOwn(en,phrase),phrase);
   // Local: the fork's own UI scripts too (comments and LLM-only lines marked "i18n: data" are not UI text).
-  for (const rel of ['studio/static/segments.js', 'studio/static/mars-local.js']) {
+  for (const rel of ['studio/static/segments.js', 'studio/static/segments-tree.js', 'studio/static/mars-local.js']) {
     const code = read(rel).replace(/\/\*[\s\S]*?\*\//g, '').split('\n')
       .filter(line => !line.includes('i18n: data')).map(line => line.replace(/(^|\s)\/\/.*$/, '')).join('\n');
     for (const phrase of code.match(/[\u3400-\u9fff]+/g) || []) assert.ok(Object.hasOwn(en, phrase), rel + ': ' + phrase);
