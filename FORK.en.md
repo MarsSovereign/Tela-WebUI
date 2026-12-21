@@ -35,7 +35,7 @@ Upstream license files and copyright notices are kept as they are. Every change 
 - `studio/static/box-editor.js`: box editor for Ideogram edit in a box / layout boxes
 - `studio/local_ext.py`, `studio/routes/local_routes.py`: this fork's backend extensions
 - `studio/claude_code.py`: prompt writing through Claude Code
-- `studio/static/mars-local.js`, `mars-local.css`, `segments.js`, `segments.css`: frontend extensions
+- `studio/static/mars-local.js`, `mars-local.css`, `segments.js`, `segments-tree.js`, `segments.css`: frontend extensions
 - `tests/test_multi_segment.py`, `tests/test_ideogram_text_encoder.py`
 
 ## Features added in this fork

@@ -35,7 +35,7 @@
 - `studio/static/box-editor.js`：Ideogram 框内编辑 / 布局框的画框编辑器
 - `studio/local_ext.py`、`studio/routes/local_routes.py`：本分支的后端扩展
 - `studio/claude_code.py`：Claude Code 写词
-- `studio/static/mars-local.js`、`mars-local.css`、`segments.js`、`segments.css`：前端扩展
+- `studio/static/mars-local.js`、`mars-local.css`、`segments.js`、`segments-tree.js`、`segments.css`：前端扩展
 - `tests/test_multi_segment.py`、`tests/test_ideogram_text_encoder.py`
 
 ## 上游没有、我们自己做的功能
