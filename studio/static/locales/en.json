@@ -6486,5 +6486,9 @@
   "警告已在设置里关闭": "Warnings are turned off in Settings",
   "含承接的帧": "continued frames included",
   "容易动作重复或爆显存": "the action may repeat or VRAM may run out",
-  "建议拆成两段": "better split it in two"
+  "建议拆成两段": "better split it in two",
+  "警告是设计来防呆用的，而且很可能会误报，高手请关闭。不影响出片。": "Warnings are there to catch beginner mistakes and are often false alarms. Experienced users should turn them off. Rendering is not affected.",
+  "警告是设计来防呆用的": "Warnings are there to catch beginner mistakes",
+  "而且很可能会误报": "and are often false alarms",
+  "高手请关闭": "experienced users should turn them off"
 }
