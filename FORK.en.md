@@ -4,7 +4,7 @@
 
 **An open, easy-to-use web UI for tela, built for creators working on home hardware.**
 
-The engine underneath is [sfumato-ai/tela](https://github.com/sfumato-ai/tela). This project follows tela upstream closely and keeps adding features and optimizations; it currently targets **tela 0.5.22**.
+The engine underneath is [sfumato-ai/tela](https://github.com/sfumato-ai/tela). This project follows tela upstream closely and keeps adding features and optimizations; it currently targets **tela 0.5.26**.
 
 This repository is built on [panxxpan/Tela-H3-Studio](https://github.com/panxxpan/Tela-H3-Studio) **v0.5.1** and has been maintained independently since then. Newer upstream Studio releases (v0.5.2 and later) are not merged. Studio's built-in "check for updates" is turned off, so it never pulls upstream versions or overwrites local code.
 
@@ -42,6 +42,10 @@ Upstream license files and copyright notices are kept as they are. Every change 
 
 ### Multi-segment video (Pro mode → Video → Multi-segment)
 - Line up any number of segments in one project. Each segment can be text-to-video, first frame, first/last frame or multi-reference, with its own length, prompt, LoRAs (no limit), and seed.
+- **Storyboard tree**: the whole project as one tree. Branch from a segment's end or any frame; every route has its own number of segments, prompts, takes and in / out points, and shared segments are not rendered again. Play, switch, play through and export on the tree.
+- **Remake with both ends locked**: lock the previous clip's end and the next one's opening and remake only the segment between them.
+- **Frame editor**: step through any take with D / F, set in / out with I / O.
+- **Play through and exact preview**: watch the segments back to back without exporting; the exact preview equals the export and can be saved as the film.
 - **Continuation across segments**: the next segment locks the last frames and audio of the previous one and continues from there, so seams stay coherent.
 - **Prepend (+ add a segment before)**: the new segment's ending is locked to the start of the following segment, for adding shots in front.
 - **Bridge segments**: insert a segment between two others; its start continues the previous segment and its end leads into the next.
@@ -51,8 +55,8 @@ Upstream license files and copyright notices are kept as they are. Every change 
 - **In / out points**: each version can get an in / out point, or "End back 17 frames"; the film uses only that part and the next segment continues from the new out point; the original stays and Clear restores it. [Guide](./docs/guide/multiseg-in-out.md)
 - **Export a range**: Project ▾ → Export a range… joins only some segments.
 - **Seam colour matching**: all segments in one continuation chain are colour-matched to the first one.
-- **Seam frame interpolation**: RIFE redraws the frames around each continuation seam for a smoother transition.
-- **Output**: normally only the ticked segments render; "Export full video" joins every segment, colour-matches and interpolates the seams into one file.
+- **Seam frame interpolation**: RIFE redraws the frames around each seam. Off by default; only for a seam where the motion clearly jumps.
+- **Output**: normally only the ticked segments render; "Export full video" joins every segment and colour-matches the seams into one file.
 - **Project package**: export a whole multi-segment project (media included) as one archive and import it on another machine.
 - **Live progress**: shows which segment and which step is running.
 
@@ -96,7 +100,7 @@ Upstream license files and copyright notices are kept as they are. Every change 
 - **Complete recipes**: saving stores every Pro video field and applying restores them exactly, with no automatic "corrections".
 - **Workspace survives reloads**: every input and dropdown on every task page is saved and restored after a refresh or restart.
 - **Extra model folders**: works when ComfyUI is not in the default location, and models can sit flat in one folder; the VRAM policy gains a "full" tier.
-- **Auto-update off**: only the tela version is checked, never upstream Studio.
+- **Update check**: looks for new versions of tela and of this repository, never upstream Studio.
 
 ## Fixes and improvements
 - LoRA strength boxes: the decimal point is no longer swallowed, and a box being typed in is never overwritten.

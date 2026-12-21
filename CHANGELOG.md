@@ -9,12 +9,21 @@ The history of upstream Tela Studio up to v0.5.1, which this fork is built on, i
 
 ## Unreleased
 
+### Highlight: storyboard tree
+![Storyboard tree](./docs/screenshots/storyboard-tree-en.png)
+
+A long multi-segment video is now a tree you can branch anywhere. Click "Storyboard tree" on the stage to see the whole project at once: a card per segment, its takes stacked on it, a blue line through the route being edited.
+- **Branch from any point**: from a segment's end, or double-click a card and pick a frame in the frame editor. Shared segments are not rendered again.
+- **Every route is its own film**: number of segments, prompts, chosen takes and in / out points are separate, so changing one route leaves the others alone. Click a card on another route to switch to it.
+- **Remake, both ends locked**: make only the middle segment again, starting on the end of the previous clip and ending on the opening of the next one. The clips around it are not touched.
+- **Watch right on the tree**: hover a card to play it, double-click to go frame by frame, play or export from the start up to any card, and "Fill window" for the whole screen.
+- Existing projects simply open as a tree with one route.
+
+The idea comes from [ComfyUI-MiniMaxH3-PrefixStream](https://github.com/knoic/ComfyUI-MiniMaxH3-PrefixStream); the code is our own.
+
 ### New
-- **多段: storyboard tree**: the stage has a new "Storyboard tree" view next to "Result". It draws the whole project as one tree: a card per segment, its takes stacked on it, a blue line through the route being edited. Branch from a segment's end, or from any frame in the frame editor; every route keeps its own number of segments, prompts, takes and in / out points, and shared segments are not rendered again. Click a card on another route to switch to it, hover to play, double-click for the frame editor, play or export from the start up to any card. "Fill window" gives it the whole screen. Existing projects open as a tree with one route. The idea comes from [ComfyUI-MiniMaxH3-PrefixStream](https://github.com/knoic/ComfyUI-MiniMaxH3-PrefixStream); the code is our own.
-- **多段: remake a segment with both ends locked**: "Remake, both ends locked" on a storyboard tree card makes that segment again on a new route, starting on the end of the previous clip and ending on the opening of the next one. The clips around it are not touched.
 - **多段: play through without exporting**: "▶ Play through" next to "Export whole film" plays the main version of every segment one after another. Pick a range by dragging the two handles, click the timeline to jump, loop, or click a dot between two segments to see just that seam (2 seconds each side). Segments without a clip are skipped; segments whose settings changed since they were made are marked yellow. It is plain playback, so it also works while a render is running.
 - **多段: exact preview**: in the same player, "Make exact preview" joins the chosen range exactly like an export (same seam options) but keeps it in the project instead of your works. "Save as film" then just copies it. The preview goes out of date by itself when a version, in/out point or seam setting changes, and only the latest one is kept per project.
-
 - **多段: frame editor for each version**: click a version's picture to open it large and step through the full original clip one frame at a time. D / F go back / forward 1 frame (hold to keep going, with Shift 10 frames), I / O set the in / out point, Q / W jump to them, Space plays, Enter applies, Esc closes. The points can also be dragged on the timeline, and nothing is cut until you press OK. This replaces the small player and its in/out buttons.
 - **Plato Keys are back in the UI** (Pro mode: video, character swap, image): use a small Qwen3-VL 2B / 4B / 8B text encoder with its key instead of the 32B one, to save VRAM and disk space. Keys go in the model folder's `plato_keys`, encoders in `text_encoders`; tela's ready-made keys are at [sfumato-ai/tela-showcase](https://huggingface.co/datasets/sfumato-ai/tela-showcase/tree/main/plato-keys/keys). Picking a small encoder picks its key, going back to 32B clears it, and a pair that doesn't fit is flagged before you run.
 

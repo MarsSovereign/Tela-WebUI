@@ -1,89 +1,93 @@
 # Tela WebUI
 
-**An open, easy-to-use web UI for [tela](https://github.com/sfumato-ai/tela), built for creators working on home GPUs.**
-Generate AI video with audio, images, and upscales locally: no node graphs to wire, just fill in the settings and render. It follows tela upstream closely and keeps adding features and optimizations.
+**Shoot long videos on your own GPU: branch, reshoot and keep going, like working on a storyboard.**
+A web interface for [tela](https://github.com/sfumato-ai/tela) that makes AI video with sound, images and upscales locally. No node graphs: fill in the settings and press Generate.
 
 [![tela 0.5.26](https://img.shields.io/badge/tela-0.5.26-10B981)](https://github.com/sfumato-ai/tela/releases)
-[![Models](https://img.shields.io/badge/models-MiniMax--H3%20·%20Ideogram%204.6%20·%20RelayVSR%20·%20SeedVR2-2563EB)](#supported-models)
-[![Language](https://img.shields.io/badge/UI-EN%20|%20简体%20|%20繁體-blue)](#language-support--多语言支持)
+[![Release](https://img.shields.io/github/v/release/MarsSovereign/Tela-WebUI?label=release&color=2563EB)](https://github.com/MarsSovereign/Tela-WebUI/releases)
+[![Language](https://img.shields.io/badge/UI-EN%20|%20简体%20|%20繁體-blue)](#languages)
 [![Stars](https://img.shields.io/github/stars/MarsSovereign/Tela-WebUI?style=social)](https://github.com/MarsSovereign/Tela-WebUI)
 
-**English** | [简体中文](./README.zh-CN.md) | [Fork features & license](./FORK.en.md) | [Changelog](./CHANGELOG.md)
+**English** | [简体中文](./README.zh-CN.md) | [Installation](#installation) | [Changelog](./CHANGELOG.md) | [Full feature list and license](./FORK.en.md)
 
-![Tela WebUI main interface: multi-segment long video](./docs/screenshots/tela-webui-main-en.png)
+![Storyboard tree: the main version and two branches drawn as one tree](./docs/screenshots/storyboard-tree-en.png)
 
-## Supported Models
+## Why use it
 
-Every model tela currently supports works here:
+- **Long videos**: shoot segment after segment. Picture and sound both carry on from where the last one stopped, for as many segments as you like.
+- **Safe to experiment**: want another ending? Branch from any frame and keep the original. Only the segments affected by a change are rendered again.
+- **Home GPUs are enough**: starts at 6 GB VRAM, with memory settings for 8, 12 and 16 GB cards.
+- **Your settings stay yours**: conflicts are shown as hints. Nothing is blocked or quietly changed.
+- **Keeps up with tela**: new tela releases are supported quickly, and their features get a place in the interface.
 
-| What | Models |
+## The main feature: multi-segment long video
+
+*Pro mode → Video → Multi-segment*
+
+### Storyboard tree
+
+The whole project is drawn as one tree. Each card is a segment with its takes stacked on it. The blue line is the route you are editing; grey lines are the other ways the story can go.
+
+- **Branch anywhere**: from the end of a segment, or from any single frame in the frame editor. The cut time is shown on the line.
+- **Every route is independent**: its own number of segments, prompts, takes and in / out points. Segments shared before the branch are not rendered again.
+- **Remake with both ends locked**: if one segment in the middle is wrong, lock the end of the previous clip and the opening of the next one, and remake only what is between them.
+- **Watch it on the tree**: hover a card to play it, click a card on another route to switch, play or export from the start up to any card.
+- **Fill window**: give a big project the whole screen. Drag to pan, scroll to zoom.
+
+The idea comes from [ComfyUI-MiniMaxH3-PrefixStream](https://github.com/knoic/ComfyUI-MiniMaxH3-PrefixStream); the code is our own.
+
+### Seams that hold
+
+- **Picture and sound continue together**: each new segment first locks the last frames and the last bit of sound of the one before, so motion, voices and music carry on.
+- **Fill in before or between**: a new segment can end on the opening of the next one, to add a lead-in. Lock both ends and it is a transition. Or cut straight to a new scene.
+- **Seam colour matching**: the whole chain is matched to its first segment, so later segments don't drift brighter and more saturated.
+- **Less burn-in over time**: add a LoRA such as H3 Anti-Burn to continued segments only. The first segment and hard cuts are left alone.
+
+### Precise cuts
+
+- **Frame editor**: open any take and step with D / F, set in and out with I / O. If an ending falls apart, cut it off and the next segment continues from the new out point. The full clip is always kept. [How it works](./docs/guide/multiseg-in-out.md)
+- **Play through**: watch the segments back to back without exporting. Pick a range, loop it, or look at a single seam.
+- **Exact preview**: see the join exactly as it will be exported, then save it as the film without computing it again.
+
+### Takes stay organised
+
+- Reroll any segment as often as you like. Every take remembers which take it continues from and tells you when that one changed.
+- Switch the main take, and later segments already made from it switch along.
+- Each segment has its own type (text, first frame, first/last frame, multi-reference), length, prompt, seed and LoRAs, or shares common prompts and media.
+- **AI prompt writing per segment**, and project packs that take everything to another computer, media included.
+
+## Also good to have
+
+| | |
 |---|---|
-| Video + synced audio: text, first frame, first/last frame, multi-reference avatars | MiniMax-H3 (Ref2VA / FL2VA), FastH3 Omni, pi-H3, plus community merges and LoRAs |
-| Person swap and video editing | Viggle Remake |
-| Image generation, editing, multi-ref outfit swaps, typography | Ideogram 4.6 dev, MiniMax-H3-Image |
-| Video / image upscaling | RelayVSR (×2 / ×4), SeedVR2 |
+| **Live sampling preview** | A floating window shows the picture as it forms. Look back at every step, cancel when it goes wrong |
+| **More schedulers and LoRAs** | Beta57, KL Optimal, Pika 6-step and others; any number of LoRAs at any strength, negative too, in a searchable list; speed LoRAs get their step count from the file name |
+| **Latent second pass** | Compose small, then upscale and refine, or refine at the same size, filled in the SelfLift way |
+| **Ideogram 4.6 images** | Box edit, layout boxes, rotate and outpaint, inpaint, and Magic Prompt |
+| **Upscale and interpolation** | RelayVSR, SeedVR2 and RefVSR 2K, RIFE to 48 / 60 fps, before/after comparisons you can export |
+| **Prompt writing** | Dialogue helper coloured by speaker, `@` to reference media, and Claude Code as the prompt LLM without an API key |
+| **Lower VRAM** | 4-bit text encoder, or a small 2B / 4B / 8B encoder with a Plato Key |
+| **Easy media input** | Drag in, paste with Ctrl+V, or drag a result from the gallery into any upload box |
+| **Nothing gets lost** | Every input survives a refresh; recipes store and restore every setting of the Pro video page |
 
-## What Tela WebUI adds
+## Supported models
 
-Everything below was built in this fork and does not exist in upstream Tela Studio. Full list: [FORK.en.md](./FORK.en.md) · history: [CHANGELOG.md](./CHANGELOG.md).
+| What it does | Models |
+|---|---|
+| Video with synced audio: text, first frame, first/last frame, multi-reference | MiniMax-H3 (Ref2VA / FL2VA), FastH3 Omni, pi-H3, plus community merges and LoRAs |
+| Character swap, video editing | Viggle Remake |
+| Image generation, editing, multi-reference, typography | Ideogram 4.6 dev, MiniMax-H3-Image |
+| Video / image upscaling | RelayVSR (×2 / ×4), SeedVR2, TaoMate-RefVSR (×2) |
 
-### Multi-segment long videos
-*Pro mode → Video → Multi-segment.* Build a long video out of short H3 segments, each one picking up exactly where the last one stopped.
+## From Tela Studio
 
-- **Any number of segments** in one project. Each segment chooses its own type (text-to-video, first frame, first/last frame, multi-reference), length, prompt, seed and LoRAs (no limit), or simply inherits the shared settings.
-- **Picture + audio continuation**: the next segment locks the last frames *and* the last stretch of audio of the previous one, so motion, voice and music carry across the seam instead of restarting.
-- **Three seam directions**: continue forward (↓), **prepend** (↑, a new segment whose ending is locked to the start of the next one, for adding shots in front), or hard cut. Pointing both seams at one segment makes it a **bridge** that starts from the previous segment and lands on the next.
-- **Takes and a main line**: roll a segment as often as you like. Every take keeps its number, records which takes of its neighbours it continues from, and warns when that source changed or was deleted. Only the segments that depend on a change re-render; switching back to an older take reuses everything already made from it.
-- **In / out points**: when a segment's ending falls apart, press "End back 17 frames" or set the out point at the playhead instead of re-rolling it; the film uses only the good part and the next segment continues from the new out point. The original clip is always kept. You can also export just some of the segments. [How to use it](./docs/guide/multiseg-in-out.md)
-- **Clean seams**: *seam colour matching* aligns a whole continuation chain to its first segment (no drift towards brighter, more saturated shots), and *seam interpolation* redraws the frames around each seam with RIFE (off by default; for seams where the motion jumps).
-- **Per-segment AI prompt writing** that knows the segment type and its media, `@` tags for segment and shared media, public prompt/media shared by every segment.
-- **One-click full export** (join, colour-match, interpolate) and **project packages** that carry the whole project with its media to another machine.
+Beginner and Pro modes, character swap with comparison, storyboard shots, inpaint, extend, lossless dub, 4–16 MP images, the model manager with one-click downloads, read-only reuse of ComfyUI models, GPU selection, the sigma curve editor, gallery, queue, notifications and auto shutdown all come from [Tela Studio](https://github.com/panxxpan/Tela-H3-Studio) v0.5.1 by Shawll (panxxpan). This project builds on it and is maintained independently.
 
-### Live sampling preview
-A floating window shows the frames while tela samples (read from tela's own HUD preview), with a thumbnail per step to look back, VRAM and seconds per step, and a **Cancel** button. It is draggable and resizable and follows the task's aspect ratio. The official TAEH3 decoder is used when installed; otherwise the preview falls back to linear, so tela never stalls trying to download it.
+> This repository contains the interface only. The `tela` program and model weights are separate, see the installation steps. This is an unofficial project, not affiliated with Sfumato AI.
 
-### Upscale with a before/after view
-The upscale stage switches between **Result**, **Side by side** and **Drag curtain**, with source and upscaled video playing in sync. Dragging a finished video from the gallery into the upscaler hands over the real file (not its thumbnail).
+## Languages
 
-### Prompt helpers
-- **Dialogue helper**: "+ Dialogue" inserts an H3 dialogue line `(S1) says: <d>[Chinese] …</d>` at the cursor; the next click switches speaker. Lines are colour-marked per speaker right inside the prompt box.
-- **`@` media references** that also work with the full-width `＠` of Chinese input methods and inside the expanded editor.
-- **Claude Code as the prompt LLM**: no API key needed (any OpenAI-compatible endpoint still works).
-
-### Ideogram 4.6
-Ideogram checkpoints are detected and listed as their own group, default to 2 MP, use the right text encoder (Qwen3-VL 8B, passed explicitly), support `--snapback` for edits, and get **Magic Prompt** expansion with the configured LLM, following the ComfyUI Ideogram node flow.
-
-### LoRAs and sampling
-- **Unlimited LoRA stacking**, also in Beginner mode; **searchable LoRA lists** that show full file names.
-- **N-step distilled LoRAs recognised by name**: turbo, DMAD, TaoMate, FastH3 VSA and similar LoRAs (`…_4step`, `…-3Step`, `…_4-steps`) get that step count, euler and CFG 1 automatically.
-- **Pika 6-step scheduler** preset (lcm, CFG 1, official sigmas).
-
-### Your settings, exactly as typed
-- **No guard rails overriding you**: conflicts are shown as hints, nothing is blocked or "corrected".
-- **Recipes store every field** of the Pro video page and restore them exactly.
-- **The workspace survives reloads**: every input and dropdown on every task page comes back after a refresh or restart.
-
-### Easier media input
-Drag and drop, **Ctrl+V** to paste an image or file into the upload box under the mouse (multi-segment frame slots too), or drag a result from the gallery straight into any upload box.
-
-### tela 0.5.22 support
-fp16 video VAE decode (lossless), `text=w4a16` (4-bit text encoder compressed from the INT8 one at load time), the TAEH3 preview decoder; older tela falls back automatically. Models can also live in a ComfyUI folder outside the default location or flat in one extra folder, and the VRAM policy has a "full" tier.
-
-## Also included (from Tela Studio)
-
-This fork keeps the solid base it was built on, thanks to Shawll (panxxpan) and the Tela Studio contributors:
-Beginner / Pro workspaces; H3 video (text, image, multi-reference up to 9 images + video + audio, first/last frame, storyboard shots, inpaint, extend, lossless dub); character swap with Ref2VA or Viggle Remake and a side-by-side / curtain compare; H3-Image and 4–16 MP stills; RelayVSR / SeedVR2 upscaling; the model manager with one-click downloads and read-only reuse of ComfyUI models; multi-GPU `--device` selection; block-streamed VRAM budgets for 6–32 GB cards, `--ram-budget` / `--spill-dir`; a visual `--knots` sigmas editor and ComfyUI JSON parameter import; gallery with starring and parameter reuse; auto-shutdown and completion notifications.
-
-> Independently maintained fork of [Tela Studio](https://github.com/panxxpan/Tela-H3-Studio) v0.5.1; thanks to the original author Shawll (panxxpan). Our own additions are unrestricted (Unlicense); upstream-derived code stays under the upstream license, see [FORK.en.md](./FORK.en.md). This repository contains only the interface layer; the `tela` engine and model weights are installed separately (see Installation). Unofficial project, not affiliated with Sfumato AI.
-
-## Language Support / 多语言支持
-
-**English, 简体中文, and 繁體中文** are built into both **Beginner** and **Pro** workspaces across **Character Swap, Video Generation, and High-Resolution Images**.
-
-- Click **简体**, **繁體**, or **EN** in the top bar to switch instantly without restarting.
-- Your preference is stored in the browser (`tela.ui.language`) and restored automatically on future visits.
-- Switching languages affects presentation only — model identifiers, user prompts, CLI flags, and generation payloads stay 100% identical.
-- See the [localization guide](./docs/I18N.md) for the i18n architecture, `tools/audit_i18n.py` maintenance workflow, and adding new languages.
+Click **简体**, **繁體** or **EN** in the top bar. It switches at once and is remembered. Only interface text changes, never your prompts or settings. To add a language, see the [localization guide](./docs/I18N.md).
 
 ## Requirements
 
@@ -92,7 +96,7 @@ Beginner / Pro workspaces; H3 video (text, image, multi-reference up to 9 images
 - **Disk Space**: 40 GB+ free space for models (4-bit Qwen3-VL & Viggle INT4 cut footprint roughly in half; existing ComfyUI models can be reused read-only via zero-space discovery in **Settings** / **Models**).
 - **System Memory**: On machines with 32 GB RAM or less, set a 45–65 GB Windows page file on SSD. The UI reads the real available commit memory and VRAM for live OOM protection.
 - **Python**: Python 3.9+ (portable Python 3.12 is downloaded automatically on first launch if missing).
-- **Tela Engine**: Download `tela-windows-x86_64-cu134.zip` (CUDA 13+ drivers) or `tela-windows-x86_64-cu128.zip` from [tela Releases](https://github.com/sfumato-ai/tela/releases) (or build upstream `main` for native **RelayVSR** / **SeedVR2** upscaling) and extract it. Best compatible with **tela v0.5.26** (backward compatible with `v0.5.1+` via automatic L0 version gating).
+- **Tela Engine**: Download `tela-windows-x86_64-cu134.zip` (CUDA 13+ drivers) or `tela-windows-x86_64-cu128.zip` from [tela Releases](https://github.com/sfumato-ai/tela/releases) and extract it. Best compatible with **tela v0.5.26** (backward compatible with `v0.5.1+` via automatic L0 version gating).
 
 ## Installation
 
