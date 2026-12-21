@@ -68,7 +68,10 @@
 .sq-out { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 8px; }
 .sq-out > .sq-takes { flex: 1 1 100%; order: 2; }
 .sq-out > .sq-sub { order: 3; flex: 1 1 100%; }
-.sq-out video { max-height: 150px; max-width: 280px; border-radius: 6px; background: #000; }
+.sq-thumb { position: relative; cursor: pointer; line-height: 0; }
+.sq-thumb video { max-height: 150px; max-width: 280px; border-radius: 6px; background: #000; pointer-events: none; }
+.sq-thumb span { position: absolute; left: 6px; bottom: 6px; padding: 3px 8px; border-radius: 6px; font-size: 12px; line-height: 1.4; color: #fff; white-space: nowrap; background: rgba(15, 23, 42, 0.65); }
+.sq-thumb:hover span { background: var(--blue); }
 
 .sq-pop { position: fixed; z-index: 1000; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--sh); padding: 4px; min-width: 180px; }
 .sq-pop-i { padding: 4px 8px; font-size: 12px; cursor: pointer; border-radius: 5px; }
@@ -152,8 +155,6 @@ body.vid-seq #p-video button[onclick="telaInsertDialog('pVidPrompt')"] { display
 .sq-badge { font-size: 11px; padding: 0 7px; border-radius: 99px; background: var(--blue-s); color: var(--blue); border: 1px solid var(--blue-l); }
 
 /* Local: 出入点 row */
-.sq-trim { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-top: 4px; }
-.sq-trim .btn[disabled] { opacity: .45; cursor: not-allowed; }
 
 /* 串播 player */
 .sq-modal-in.sq-play { width: min(980px, 94vw); }
@@ -171,3 +172,12 @@ body.vid-seq #p-video button[onclick="telaInsertDialog('pVidPrompt')"] { display
 .sq-play-seam:hover { transform: scale(1.25); }
 .sq-play-h { position: absolute; top: 3px; bottom: -5px; width: 8px; margin-left: -4px; border-radius: 4px; background: var(--surface); border: 2px solid var(--blue); cursor: ew-resize; z-index: 1; }
 .sq-play-head { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--red, #dc2626); pointer-events: none; z-index: 1; }
+
+/* frame editor (one version) */
+.sq-ed-tl { position: relative; height: 34px; margin: 6px 8px 2px; background: var(--line); border-radius: 4px; cursor: pointer; user-select: none; touch-action: none; }
+.sq-ed-sel { position: absolute; top: 0; bottom: 0; background: var(--blue-s); border: 1px solid var(--blue); box-sizing: border-box; border-radius: 4px; pointer-events: none; }
+.sq-ed-off { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, var(--amber-l) 0 5px, var(--amber-s) 5px 10px); }
+.sq-play-h.lock { border-color: var(--ink-3); cursor: not-allowed; }
+.sq-ed-takes { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.sq-ed-now { font-size: 14px; min-width: 150px; margin-left: 6px; }
+.sq-ed-now.out { color: var(--ink-3); }

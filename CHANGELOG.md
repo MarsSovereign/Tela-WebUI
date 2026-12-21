@@ -13,7 +13,10 @@ The history of upstream Tela Studio up to v0.5.1, which this fork is built on, i
 - **多段: play through without exporting**: "▶ Play through" next to "Export whole film" plays the main version of every segment one after another. Pick a range by dragging the two handles, click the timeline to jump, loop, or click a dot between two segments to see just that seam (2 seconds each side). Segments without a clip are skipped; segments whose settings changed since they were made are marked yellow. It is plain playback, so it also works while a render is running.
 - **多段: exact preview**: in the same player, "Make exact preview" joins the chosen range exactly like an export (seam colour and bridging) but keeps it in the project instead of your works. "Save as film" then just copies it. The preview goes out of date by itself when a version, in/out point or seam setting changes, and only the latest one is kept per project.
 
+- **多段: frame editor for each version**: click a version's picture to open it large and step through the full original clip one frame at a time. D / F go back / forward 1 frame (hold to keep going, with Shift 10 frames), I / O set the in / out point, Q / W jump to them, Space plays, Enter applies, Esc closes. The points can also be dragged on the timeline, and nothing is cut until you press OK. This replaces the small player and its in/out buttons.
+
 ### Fixed
+- **多段 out point kept one frame too few**: "Out = here" cut off the frame you were looking at. That frame is now the last one of the film.
 - **多段 export always uses the main versions**: when a card's settings matched another version, the export could silently switch the main line to that one.
 - The app showed version 2026.12.18 after updating to 2026.12.20, so it kept offering the same update.
 

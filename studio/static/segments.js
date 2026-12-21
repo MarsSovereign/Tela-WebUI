@@ -528,22 +528,11 @@
     if (!t || t.out_f == null || t.locks?.[1] || !t.span || !t.span0) return null;
     return t.span[1] < t.span0[1] ? t.span[1] : null;
   }
-  /** 出入点 row under the player: points in seconds of the version's own clip, buttons work at the playhead. */
+  /** 出入点 line under the thumbnail; the points themselves are set in the frame editor (openEditor). */
   function trimHtml(s, t) {
     if (!t || !t.span0) return '';
-    const sec = f => (f / 24).toFixed(2) + 's';
-    const lockIn = !!t.locks?.[0], lockOut = !!t.locks?.[1];
-    const cut = t.span && (t.span[0] !== t.span0[0] || t.span[1] !== t.span0[1]);
-    const info = cut ? `用 ${sec(t.span[0])}–${sec(t.span[1])}（原本 ${sec(t.span0[0])}–${sec(t.span0[1])}）` : `用整段 ${sec(t.span0[0])}–${sec(t.span0[1])}`;
-    const b = (lbl, fn, dis, tip) => `<button type="button" class="btn btn-sm" ${dis ? 'disabled' : ''} title="${H(tip)}" onclick="SeqUI.${fn}('${s.id}','${H(t.key)}')">${lbl}</button>`;
-    return `<div class="sq-trim">
-        <span class="sq-lbl">出入点</span>
-        ${b('入点 = 这里', 'trimIn', lockIn, lockIn ? '开头接着上一段（或被上一段倒接），剪掉会对不上接缝' : '成片里这一版从播放器当前位置开始')}
-        ${b('出点 = 这里', 'trimOut', lockOut, lockOut ? '结尾锁在下一段开头上，剪掉会对不上接缝' : '成片里这一版剪到播放器当前位置；接着它的下一段也从这里接（下次运行重跑下一段）')}
-        ${b('结尾退 17 帧', 'trimDrop', lockOut, '结尾跑偏了：出点往前挪 17 帧，下一段从那里重新接（原片完整保留）')}
-        ${cut || t.in_f != null || t.out_f != null ? b('清除', 'trimClear', false, '回到整段（原片一直都在）') : ''}
-        <span class="sq-sub">${info}</span>
-      </div>`;
+    const sp = t.span || t.span0, cut = sp[0] !== t.span0[0] || sp[1] !== t.span0[1];
+    return `<span class="sq-sub">出入点：${cut ? `第 ${sp[0] + 1}–${sp[1]} 帧（原本第 ${t.span0[0] + 1}–${t.span0[1]} 帧）` : '用整段'} · ${fmtS((sp[1] - sp[0]) / FPS)} 秒</span>`;
   }
   /** The main version of card i was not made from the current main versions of the cards it hangs on. */
   function chainStale(s, i) {
@@ -633,7 +622,8 @@
     const unknownFrom = !ln && shownT && (contFwd(i) || contBack(i)) && shownT.prev_key == null && !shownT.srcs;
     const kids = shownT ? childrenOf([shownT.key]).filter(c => tSrcs(c.t).some(x => x.key === shownT.key)) : [];
     return `<div class="sq-out">
-        <video src="${H(src)}${shownT?.span ? '?v=' + shownT.span.join('-') : ''}" controls preload="metadata" data-seqvid="${s.id}"></video>
+        <div class="sq-thumb" onclick="SeqUI.editTake('${s.id}','${H(showKey || '')}')" title="点开大窗口：逐帧看、设入点和出点">
+          <video src="${H(src)}${shownT?.span ? '?v=' + shownT.span.join('-') : ''}" preload="metadata" muted playsinline tabindex="-1"></video><span>▶ 逐帧剪</span></div>
         <div class="sq-takes">
           ${takes.length ? `<span class="sq-lbl">版本</span>${chips}` : ''}
           ${takes.length > 1 && !isMain ? `<button type="button" class="btn btn-sm btn-blue" onclick="SeqUI.pickTake('${s.id}','${H(showKey)}')">设为主线</button>` : ''}
@@ -1019,6 +1009,169 @@
     tick();
   }
 
+  // ------------------------------------------------------------------ frame editor (one version: look frame by frame, set in/out)
+  let editor = null;      // the open editor: {refresh()}
+  function openEditor(id, key0) {
+    const seg = segById(id);
+    const takeOf = k => (segById(id)?.out?.takes || []).find(t => t.key === k);
+    if (!takeOf(key0)) key0 = seg?.out?.active;
+    if (!takeOf(key0)) return toast('这个版本的文件已经不在了');
+    let key = key0, N = 1, f = 0, playing = false, busy = false, seekTo = -1, stopAt = 0, vfc = 0;
+    const draft = {};     // version key -> [in, out): frames of its raw clip, out not included; saved only by 确定
+    const idx = () => P.segs.findIndex(s => s.id === id);
+    const ov = document.createElement('div');
+    ov.className = 'sq-modal';
+    const kb = (act, label, tip, cls) => `<button type="button" class="btn btn-sm ${cls || ''}" data-act="${act}" title="${tip}">${label}</button>`;
+    ov.innerHTML = `<div class="sq-modal-in sq-play sq-edit">
+      <div class="sq-modal-h"><b class="sq-ed-title"></b><span class="sq-ed-takes"></span><span class="sq-grow"></span>
+        ${kb('main', '设为主线', '成片用这个版本')}${kb('close', '✕', '关掉编辑器，不保存（Esc）')}</div>
+      <div class="sq-play-stage"><video class="on" playsinline preload="auto"></video></div>
+      <div class="sq-ed-tl"><div class="sq-ed-off a"></div><div class="sq-ed-off b"></div><div class="sq-ed-sel"></div><div class="sq-play-h a" title="入点：拖动改从哪一帧开始"></div><div class="sq-play-h b" title="出点：拖动改到哪一帧结束"></div><i class="sq-play-head"></i></div>
+      <div class="sq-row">
+        ${kb('toA', '⇤ Q', '跳到入点（Q）')}${kb('b10', '−10', '退 10 帧（Shift + D）')}${kb('b1', '◀ D', '退 1 帧（D，按住连续退）')}${kb('play', '▶ 播放', '播放 / 暂停播放（空格）', 'btn-blue')}${kb('f1', 'F ▶', '进 1 帧（F，按住连续进）')}${kb('f10', '+10', '进 10 帧（Shift + F）')}${kb('toB', 'W ⇥', '跳到出点（W）')}
+        <b class="mono sq-ed-now" data-i18n-skip></b><span class="sq-grow"></span>
+        <label class="sq-chk">音量 <input type="range" data-act="vol" min="0" max="1" step="0.05" value="1" /></label></div>
+      <div class="sq-row">
+        ${kb('in', '入点 = 这一帧 (I)', '成片从现在看到的这一帧开始')}${kb('out', '出点 = 这一帧 (O)', '成片到现在看到的这一帧结束，这一帧会保留')}${kb('drop', '结尾退 17 帧', '结尾跑偏了：出点往前挪 17 帧，下一段从那里重新接（原片完整保留）')}${kb('whole', '恢复整段', '回到整段（原片一直都在）')}
+        <span class="sq-grow"></span><span class="sq-sub sq-ed-sum"></span></div>
+      <div class="sq-row"><span class="sq-sub sq-play-note"></span><span class="sq-grow"></span>${kb('ok', '确定', '按出入点重新裁这个版本（Enter）', 'btn-blue')}</div></div>`;
+    document.body.appendChild(ov);
+    const $ = q => ov.querySelector(q);
+    const v = $('video'), tl = $('.sq-ed-tl');
+    const T = () => takeOf(key) || {};
+    const base = t => t.span0 || [0, Number(t.frames) || N];
+    const saved = t => t.span || base(t);
+    const cut = () => draft[key] || saved(T());
+    const dirty = k => { const t = takeOf(k), d = draft[k]; return !!(t && d && (d[0] !== saved(t)[0] || d[1] !== saved(t)[1])); };
+    const dirtyKeys = () => Object.keys(draft).filter(dirty);
+    // ---- exact frames: aim at the middle of a frame, so rounding can never land on its neighbour
+    function pump() { if (seekTo >= 0 && !v.seeking) { const t = (seekTo + 0.5) / FPS; seekTo = -1; if (Math.abs(v.currentTime - t) > 0.001) v.currentTime = t; } }
+    v.addEventListener('seeked', pump);   // keys held down: only the newest frame is fetched next, none queue up
+    function show(n) { if (playing) pause(true); f = Math.max(0, Math.min(N - 1, n)); seekTo = f; pump(); paint(); }
+    function onFrame(_now, meta) {        // the frame really on screen while playing
+      vfc = v.requestVideoFrameCallback(onFrame);
+      if (!playing || v.seeking) return;
+      f = Math.max(0, Math.min(N - 1, Math.round(meta.mediaTime * FPS)));
+      if (f >= stopAt - 1) { f = stopAt - 1; pause(); } else paintHead();
+    }
+    if (v.requestVideoFrameCallback) vfc = v.requestVideoFrameCallback(onFrame);
+    function pause(quiet) { playing = false; v.pause(); if (!quiet) { seekTo = f; pump(); paint(); } }
+    function play(from) {
+      const [a, b] = cut();
+      if (from != null) f = from; else if (f === b - 1 || f >= N - 1) f = a;
+      stopAt = f < b ? b : N;             // inside the selection: stop at the out point
+      seekTo = f; pump(); playing = true;
+      v.play().catch(e => { if (e?.name !== 'AbortError') { playing = false; paint(); toast('这个版本播放失败，文件可能已经不在了'); } });
+      paint();
+    }
+    v.addEventListener('ended', () => { if (playing) { f = N - 1; pause(); } });
+    function setCut(a, b) { draft[key] = [a, b]; paint(); }
+    function mark(end, n) {               // end 0 = in, 1 = out; n = the frame to keep as first / last
+      const t = T(), [s0, e0] = base(t), [a, b] = cut();
+      if (!t.span0) return toast('这个版本缺少片段范围记录，请先重新运行一次（参数不变会直接用缓存）');
+      if (t.locks?.[end]) return toast(end ? '结尾锁在下一段开头上，剪掉会对不上接缝' : '开头接着上一段（或被上一段倒接），剪掉会对不上接缝');
+      if (end) setCut(a, Math.max(a + 1, Math.min(e0, n + 1))); else setCut(Math.max(s0, Math.min(b - 1, n)), b);
+    }
+    function load(k) {
+      const keep = f; if (playing) pause(true);
+      key = k; const t = T();
+      N = Math.max(1, Number(t.frames) || 1); f = Math.min(keep, N - 1); seekTo = f;
+      v.src = t.raw_url; paint();
+    }
+    v.addEventListener('loadedmetadata', () => { const n = Math.round(v.duration * FPS); if (!(Number(T().frames) > 0) && n > 0) { N = n; paint(); } pump(); });
+    v.addEventListener('error', () => { if (v.getAttribute('src')) toast('这个版本播放失败，文件可能已经不在了'); });
+    async function save() {
+      if (busy) return;
+      const ks = dirtyKeys();
+      if (!ks.length) return close();
+      if (live?.running) return toast('正在出片，等这次跑完再改出入点');
+      busy = true; if (playing) pause(); paint();
+      for (const k of ks) {
+        const t = takeOf(k), [a, b] = draft[k], [s0, e0] = base(t);
+        if (!(await api._trim(id, k, { in_f: a === s0 ? null : a, out_f: b === e0 ? null : b }))) { busy = false; return paint(); }
+        delete draft[k];
+      }
+      viewTake[id] = key; close(); render();
+    }
+    // ---- painting
+    function paintHead() {
+      tl.querySelector('.sq-play-head').style.left = (f + 0.5) / N * 100 + '%';
+      const el = $('.sq-ed-now'); el.textContent = `${f + 1} / ${N} · ${(f / FPS).toFixed(2)}s`;
+      const [a, b] = cut(); el.classList.toggle('out', f < a || f >= b);
+    }
+    function paint() {
+      const t = T(), s = segById(id), [s0, e0] = base(t), [a, b] = cut(), pc = x => x / N * 100 + '%';
+      const text = (q, x) => { const e = $(q); if (e.dataset.v !== x) { e.dataset.v = x; e.textContent = x; } };
+      text('.sq-ed-title', `第 ${idx() + 1} 段`);
+      const chips = (s.out?.takes || []).map(x => `<button type="button" class="sq-take ${x.key === s.out.active ? 'main' : ''} ${x.key === key ? 'view' : ''}" data-take="${H(x.key)}" title="${fmtTime(x.at)}${x.key === s.out.active ? ' · 主线' : ''}">#${x.n}${x.key === s.out.active ? ' ★' : ''}${dirty(x.key) ? ' •' : ''}</button>`).join('');
+      if ($('.sq-ed-takes').dataset.v !== chips) { $('.sq-ed-takes').dataset.v = chips; $('.sq-ed-takes').innerHTML = chips; }
+      const box = (q, l, r) => { const e = tl.querySelector(q); e.style.left = pc(l); e.style.width = pc(Math.max(0, r - l)); };
+      box('.sq-ed-off.a', 0, s0); box('.sq-ed-off.b', e0, N); box('.sq-ed-sel', a, b);
+      tl.querySelector('.sq-ed-off.a').title = '承接上一段的帧，不进成片'; tl.querySelector('.sq-ed-off.b').title = t.locks?.[1] ? '锁在下一段开头上的帧，不进成片' : '超出本段设定时长的部分，不进成片';
+      tl.querySelector('.sq-play-h.a').style.left = pc(a); tl.querySelector('.sq-play-h.b').style.left = pc(b);
+      tl.querySelector('.sq-play-h.a').classList.toggle('lock', !!t.locks?.[0]); tl.querySelector('.sq-play-h.b').classList.toggle('lock', !!t.locks?.[1]);
+      text('[data-act=play]', playing ? '⏸ 暂停播放' : '▶ 播放');
+      text('.sq-ed-sum', `成片用第 ${a + 1}–${b} 帧 · 共 ${b - a} 帧 · ${fmtS((b - a) / FPS)} 秒`);
+      $('[data-act=in]').disabled = !t.span0 || !!t.locks?.[0]; $('[data-act=out]').disabled = $('[data-act=drop]').disabled = !t.span0 || !!t.locks?.[1];
+      $('[data-act=whole]').disabled = a === s0 && b === e0;
+      $('[data-act=main]').classList.toggle('hidden', key === s.out?.active); $('[data-act=main]').disabled = !!live?.running || busy;
+      const ks = dirtyKeys(), act = s.out?.active, at = takeOf(act);
+      // the next segment hangs on the main version's out point: say so before saving
+      const d = draft[act], eff = d && at && !at.locks?.[1] && d[1] < base(at)[1] ? d[1] : null;
+      const redo = d && dirty(act) && eff !== effOut(at) ? dependents(idx()).filter(contFwd).map(j => j + 1) : [];
+      $('[data-act=ok]').disabled = busy || (!!ks.length && !!live?.running);
+      text('[data-act=ok]', busy ? '正在裁剪…' : '确定');
+      text('.sq-play-note', live?.running && ks.length ? '正在出片，等这次跑完才能保存' : redo.length ? `⚠ 出点变了：确定后，接着它的第 ${redo.join('、')} 段会勾上运行，要重跑` : ks.length ? '还没保存，点确定才生效' : '看的是完整原片；剪掉的部分随时能找回');
+      paintHead();
+    }
+    // ---- events
+    const close = () => { playing = false; if (vfc) v.cancelVideoFrameCallback?.(vfc); v.pause(); v.removeAttribute('src'); v.load(); document.removeEventListener('keydown', onKey, true); ov.remove(); editor = null; };
+    const acts = {
+      close, ok: save, play: () => (playing ? pause() : play()), toA: () => show(cut()[0]), toB: () => show(cut()[1] - 1),
+      b1: () => show(f - 1), f1: () => show(f + 1), b10: () => show(f - 10), f10: () => show(f + 10),
+      in: () => mark(0, f), out: () => mark(1, f),
+      drop: () => { mark(1, cut()[1] - 1 - 17); show(cut()[1] - 1); }, whole: () => { const b = base(T()); setCut(b[0], b[1]); },
+      main: async () => { await api.pickTake(id, key); paint(); },
+    };
+    // by key position (e.code), so the shortcuts also work while a Chinese input method is on
+    const KEYS = { KeyD: 'b1', KeyF: 'f1', KeyI: 'in', KeyO: 'out', KeyQ: 'toA', KeyW: 'toB', Space: 'play', Enter: 'ok', NumpadEnter: 'ok', Escape: 'close' };
+    function onKey(e) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      let a = KEYS[e.code]; if (!a) return;
+      e.preventDefault(); e.stopPropagation();
+      if (busy || (e.repeat && a !== 'b1' && a !== 'f1')) return;
+      if (e.shiftKey && (a === 'b1' || a === 'f1')) a += '0';
+      acts[a]();
+    }
+    document.addEventListener('keydown', onKey, true);
+    let grab = null;
+    const at = e => { const r = tl.getBoundingClientRect(); return Math.max(0, Math.min(N - 1, Math.floor((e.clientX - r.left) / r.width * N))); };
+    tl.addEventListener('pointerdown', e => {
+      if (busy) return;
+      const h = e.target.classList.contains('sq-play-h');
+      if (h && T().locks?.[e.target.classList.contains('a') ? 0 : 1]) { mark(e.target.classList.contains('a') ? 0 : 1, f); return; }
+      grab = h ? (e.target.classList.contains('a') ? 'a' : 'b') : 'head';
+      tl.setPointerCapture(e.pointerId); e.preventDefault();
+      if (!h) show(at(e));
+    });
+    tl.addEventListener('pointermove', e => {
+      if (!grab) return;
+      if (grab === 'head') return show(at(e));
+      mark(grab === 'a' ? 0 : 1, at(e)); show(grab === 'a' ? cut()[0] : cut()[1] - 1);
+    });
+    ['pointerup', 'pointercancel'].forEach(t => tl.addEventListener(t, () => { grab = null; }));
+    $('.sq-play-stage').addEventListener('click', acts.play);
+    $('[data-act=vol]').addEventListener('input', e => { v.volume = +e.target.value; });
+    ov.addEventListener('click', e => {
+      if (e.target === ov) { if (!dirtyKeys().length && !busy) close(); return; }   // a stray click never drops unsaved points
+      const b = e.target.closest('[data-act],[data-take]'); if (!b || busy) return;
+      if (b.dataset.take) return load(b.dataset.take);
+      acts[b.dataset.act]?.();
+    });
+    editor = { refresh() { if (busy) return; if (!takeOf(key)) return close(); paint(); } };
+    f = cut()[0]; load(key);
+  }
+
   // ------------------------------------------------------------------ @ mention
   let popEl = null;
   function hidePop() { if (popEl) { popEl.remove(); popEl = null; } }
@@ -1076,7 +1229,7 @@
         if (!s.out || s.out._k !== key) { s.out = Object.assign({}, e, { _k: key }); changed = true; }
       });
       if (changed) { save(); if (!box()?.contains(document.activeElement)) render(); }
-      player?.refresh();
+      player?.refresh(); editor?.refresh();
     } catch (e) { /* backend older than this file */ }
   }
 
@@ -1327,18 +1480,9 @@
       if (key === s.out.active && effOut(t) !== before) dependents(i).forEach(j => { if (contFwd(j)) { P.segs[j].run = true; redo.push(j + 1); } });
       save(); render(); refreshStatus();
       toast(`第 ${i + 1} 段 #${t.n}：成片用 ${(res.span[0] / 24).toFixed(2)}s–${(res.span[1] / 24).toFixed(2)}s` + (redo.length ? `；接着它的第 ${redo.join('、')} 段已勾上运行，点生成会从新出点重新接` : ''));
+      return true;
     },
-    _playFrame(id, t) {
-      const v = document.querySelector(`video[data-seqvid="${id}"]`);
-      return (t.span || t.span0)[0] + Math.round((v?.currentTime || 0) * 24);
-    },
-    trimIn(id, key) { const t = (segById(id)?.out?.takes || []).find(x => x.key === key); if (t) SeqUI._trim(id, key, { in_f: SeqUI._playFrame(id, t) }); },
-    trimOut(id, key) { const t = (segById(id)?.out?.takes || []).find(x => x.key === key); if (t) SeqUI._trim(id, key, { out_f: SeqUI._playFrame(id, t) }); },
-    trimDrop(id, key) {  // Geiru Drop: the end went wrong, continue 17 frames earlier
-      const t = (segById(id)?.out?.takes || []).find(x => x.key === key); if (!t) return;
-      SeqUI._trim(id, key, { out_f: (t.span || t.span0)[1] - 17 });
-    },
-    trimClear(id, key) { SeqUI._trim(id, key, { in_f: null, out_f: null }); },
+    editTake(id, key) { openEditor(id, key); },
     async pickTake(id, key) {
       const s = segById(id); if (!s || !s.out) return;
       if (live?.running) return toast('正在出片，等这次跑完再切换版本');
