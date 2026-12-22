@@ -445,6 +445,19 @@ class FilmPreviewTests(unittest.TestCase):
             self.assertIsNone(segments.find_film_preview(work, ""))
 
 
+class RefSizeTests(unittest.TestCase):
+    def test_pixel_sizes_become_an_area_tela_accepts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pic = Path(tmp) / "a.png"
+            pic.write_bytes(b"x")
+            with patch.object(segments, "probe_media_file", return_value={"width": 1024, "height": 2048}):
+                seg = {"refs": [{"kind": "image", "path": str(pic), "size": z} for z in ("match", "512", "1024", "max")]}
+                items, _ = segments._seg_refs("ffmpeg", seg, 1, Path(tmp))
+            self.assertEqual([i[len(str(pic)):] for i in items], [":match", ":0.500mp", ":2.000mp", ":max"])
+            with patch.object(segments, "probe_media_file", return_value={"width": 600, "height": 600}):
+                self.assertEqual(segments._ref_size(str(pic), "1024"), "0.343mp")  # never enlarged
+
+
 class AppHookTests(unittest.TestCase):
     def test_video_request_accepts_a_sequence_and_status_route_exists(self) -> None:
         req = studio_app.VideoGenReq(video_submode="seq", seq={"project_id": "x", "segments": [{"id": "s1"}]})

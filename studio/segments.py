@@ -28,7 +28,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-from studio.compilers.media_grid import legacy_video_size
+from studio.compilers.media_grid import legacy_video_size, probe_media_file
 
 FPS = 24
 CTX_CHOICES = (5, 22, 39, 56)
@@ -1025,6 +1025,19 @@ def run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict[
     return res
 
 
+def _ref_size(path: str, size: str) -> str:
+    """The 参考图尺寸 of a segment as tela takes it. 512 / 768 / 1024 are the picture's short side in pixels (never
+    enlarged); tela has no such form, so they become the area that gives it."""
+    if not size.isdigit():
+        return size
+    info = probe_media_file(Path(path))
+    w, h = int(info.get("width") or 0), int(info.get("height") or 0)
+    if w <= 0 or h <= 0:
+        return "match"
+    k = min(1.0, int(size) / min(w, h))
+    return f"{max(0.001, w * h * k * k / 1048576):.3f}mp"
+
+
 def _seg_refs(ffmpeg: str, seg: dict[str, Any], no: int, media_dir: Path) -> tuple[list[str], list[Any]]:
     """A segment's references as tela arguments, and what they add to its fingerprint (images / videos / audios keep
     their own numbering, in this order)."""
@@ -1039,7 +1052,7 @@ def _seg_refs(ffmpeg: str, seg: dict[str, Any], no: int, media_dir: Path) -> tup
             raise RuntimeError(f"第 {no} 段素材不存在：{path}")
         if kind == "image":
             size = str(r.get("size") or "match").strip() or "match"
-            items.append(f"{path}:{size}")
+            items.append(f"{path}:{_ref_size(path, size)}")
         else:
             items.append(trim_media(ffmpeg, path, r.get("start"), r.get("end"), kind, media_dir))
         stamps.append([kind, path, _file_stamp(path), r.get("start"), r.get("end"), r.get("size")])
