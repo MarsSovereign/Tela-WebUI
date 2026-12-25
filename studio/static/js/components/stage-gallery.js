@@ -36,6 +36,7 @@ import {
 import {
   _classifyRatioJs,
   _normalizeRefmodItems,
+  _parseRefWithModifiers,
   applySuggestedMediaAspect,
   renderRefmodLists,
 } from './media-prompt.js';
@@ -194,6 +195,7 @@ export async function syncGalleryForCompletedTask(snap) {
   if (comp && comp.status === 'failed' && snap?.active) {
     toast(_sgGetI18n().text('❌ ' + (comp.error || '队列中有一项任务失败，请查看日志')));
   }
+  if (comp && comp.status === 'done' && comp.error) toast('⚠ ' + comp.error);  // Local: done, but a later step failed
   await refreshGallerySafe();
   if (document.getElementById('taskDrawerModal')?.classList.contains('open')) {
     invokeAction('loadHistoryList');
@@ -749,6 +751,11 @@ export function applyMetaParamsToWorkspace(kind, rawParams, opts = {}) {
     if (/\.(wav|mp3|m4a|flac|ogg|aac)$/.test(low)) return 'audio';
     return 'image';
   };
+  // Local: a stored reference may carry `:match`, `:w1`, `:prompt` behind its path
+  const _restoreRef = (raw) => {
+    const r = _parseRefWithModifiers(raw);
+    return { ...r, url: _restoreUploadUrl(r.path), name: _shotBaseName(r.path), media_type: _guessMediaType(r.path) };
+  };
   if (p.out_name != null && !keepMaterials) syncBatchField('outName', p.out_name);
 
   if (kind === 'upscale') {
@@ -777,10 +784,11 @@ export function applyMetaParamsToWorkspace(kind, rawParams, opts = {}) {
       syncUpscaleField('rvDenoise', p.refvsr_denoise || 0.5);
       if (typeof renderRefvsrPanel === 'function') renderRefvsrPanel();
     }
-    if (p.crf != null && document.getElementById('puCrf')) document.getElementById('puCrf').value = p.crf;
+    // Local: what an older record does not say goes back to its default instead of keeping the last one's
+    if (document.getElementById('puCrf')) document.getElementById('puCrf').value = p.crf ?? 16;
     _sgSetIfOpt('puPixFmt', p.pix_fmt || 'yuv420p', 'yuv420p');
-    if (p.seed != null && document.getElementById('puSeed')) document.getElementById('puSeed').value = p.seed;
-    if (p.extra_args != null && document.getElementById('puExtra')) document.getElementById('puExtra').value = p.extra_args;
+    if (document.getElementById('puSeed')) document.getElementById('puSeed').value = p.seed ?? -1;
+    if (document.getElementById('puExtra')) document.getElementById('puExtra').value = p.extra_args ?? '';
     invokeAction('schedulePreview', true);
     return;
   }
@@ -791,9 +799,9 @@ export function applyMetaParamsToWorkspace(kind, rawParams, opts = {}) {
     state.video.singlePath = p.ref_image || '';
     state.video.singleName = _shotBaseName(p.ref_image);
     state.video.singleUrl = p.ref_image ? ((p.ref_image === prevS && state.video.singleUrl) ? state.video.singleUrl : _restoreUploadUrl(p.ref_image)) : '';
-    state.video.multiItems = Array.isArray(p.ref_items)
-      ? p.ref_items.filter(Boolean).map(rp => ({ path: rp, url: _restoreUploadUrl(rp), name: _shotBaseName(rp), media_type: _guessMediaType(rp) }))
-      : [];
+    const refItems = Array.isArray(p.ref_items) ? p.ref_items.filter(Boolean).map(_restoreRef) : [];
+    state.video.multiItems = p.video_submode === 'shots' ? [] : refItems;
+    state.video.shotsRefs = p.video_submode === 'shots' ? refItems : [];  // Local: the storyboard's shared references
     renderVidMultiList();
     const prevC = state.video.canvasPath;
     state.video.canvasPath = p.canvas_path || '';
@@ -948,7 +956,7 @@ export function applyMetaParamsToWorkspace(kind, rawParams, opts = {}) {
 
   if (kind === 'image') {
     const imgRefs = Array.isArray(p.ref_images) ? p.ref_images.filter(Boolean) : (p.ref_image ? [p.ref_image] : []);
-    state.image.refs = imgRefs.map(rp => ({ path: rp, url: _restoreUploadUrl(rp), name: _shotBaseName(rp) }));
+    state.image.refs = imgRefs.map(_restoreRef);
     renderImgRefList();
     state.image.canvasPath = p.canvas_path || '';
     state.image.canvasName = _shotBaseName(p.canvas_path);
@@ -1022,12 +1030,10 @@ export function applyMetaParamsToWorkspace(kind, rawParams, opts = {}) {
   state.swap.extraRefs = rawExtra.map((rp, idx) => {
     const r = String(rawRoles[idx] || 'outfit').trim() || 'outfit';
     const isKnown = knownRoles.has(r);
-    const url = _restoreUploadUrl(rp);
+    const ref = _restoreRef(rp);
     return {
-      path: rp,
-      url,
-      thumbUrl: buildThumbUrl(url, '', 360),
-      name: _shotBaseName(rp),
+      ...ref,
+      thumbUrl: buildThumbUrl(ref.url, '', 360),
       role: isKnown ? r : 'custom',
       customRole: isKnown ? '' : r,
     };

@@ -1602,7 +1602,8 @@ def _run_sequence(req: Any, cfg: dict[str, Any], doc: dict[str, Any], deps: dict
             prog.seg(sid, "rendered")
             # every render is kept as its own version; the new one goes on the main line
             info = probe(ffprobe, out_raw)
-            cached = {"fp": fp, "raw": str(out_raw), "size": [int(info["width"]), int(info["height"])],
+            # a first pass kept because the enlarging failed is a version, but not the finished one: the next run renders again
+            cached = {"fp": f"{fp}:first" if res.get("note") else fp, "raw": str(out_raw), "size": [int(info["width"]), int(info["height"])],
                       "srcs": srcs, "prev_sid": srcs[0]["sid"] if srcs else "", "prev_no": srcs[0]["no"] if srcs else 0,
                       "seed": upd.get("seed", getattr(base, "seed", None)), "reroll": reroll,
                       "prev_key": srcs[0]["key"] if srcs else "", "ui_snap": seg.get("ui_snap")}

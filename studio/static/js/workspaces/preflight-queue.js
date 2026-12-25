@@ -1382,6 +1382,7 @@ export async function submitGeneration(skipWarningConfirm = false, queueMode = f
   if (!modelReadiness?.ready) return toast(modelReadiness?.reasons?.[0] || '正在检查当前模式的模型');
   _submittingGen = true;
   pendingQueueMode = !!queueMode;
+  const kind = task;  // Local: what is on screen at the click runs, whatever is opened or changed while the check runs
   try {
     const entry = FRONTEND_TASK_REGISTRY[task] || FRONTEND_TASK_REGISTRY.image;
     const validationErr = entry.validateSubmit ? entry.validateSubmit() : '';
@@ -1391,15 +1392,14 @@ export async function submitGeneration(skipWarningConfirm = false, queueMode = f
     }
 
     // Mandatory fresh pre-flight parameter & real-time VRAM check before every launch
-    const pre = await callApiJson('/api/preview-cmd', {
-      method: 'POST',
-      body: JSON.stringify({ task, mode, fresh: true, params: buildTaskPayload(false) })
-    });
-    renderConflictsAndVram(pre);
+    const check = JSON.stringify({ task: kind, mode, fresh: true, params: buildTaskPayload(false) });
+    const body = JSON.stringify(entry.buildPayload(true));
+    const pre = await callApiJson('/api/preview-cmd', { method: 'POST', body: check }).catch(() => null);  // it only informs
+    if (pre && task === kind) renderConflictsAndVram(pre);
     // Local: the pre-run check never pops up or stops a run; conflicts only show in the log.
 
     const wasBusy = !!(queueSnap?.active || appStatus?.task?.running || (!queueSnap?.paused && (queueSnap?.pending_count || 0) > 0));
-    const res = await callApiJson(entry.endpoint, { method: 'POST', body: JSON.stringify(buildTaskPayload(true)) });
+    const res = await callApiJson(entry.endpoint, { method: 'POST', body });
     if (res?.queue) applyQueueSnapshot(res.queue);
     loadPromptBank();
     if (!sseSource) callStartTaskWatch(wasBusy);
@@ -1606,13 +1606,17 @@ export function debouncedLoadHistory() {
   historySearchTimer = setTimeout(loadHistoryList, 200);
 }
 
+let _historyAsked = 0;  // Local: a late answer never covers a newer one
+
 export async function loadHistoryList() {
+  const mine = ++_historyAsked;
   try {
     const kind = document.getElementById('thKindFilter')?.value || '';
     const status = document.getElementById('thStatusFilter')?.value || '';
     const search = (document.getElementById('thSearchInput')?.value || '').trim();
     const qs = new URLSearchParams({ kind, status, search, limit: '200' }).toString();
     const data = await callApiJson('/api/history?' + qs);
+    if (mine !== _historyAsked) return;
     historyItems = data.items || [];
     const hCntEl = document.getElementById('tdCntHistory');
     if (hCntEl) {
@@ -1623,7 +1627,9 @@ export async function loadHistoryList() {
     const validIds = new Set(historyItems.map(x => x.id));
     historySelected = new Set([...historySelected].filter(id => validIds.has(id)));
     renderHistoryPane();
-  } catch {}
+  } catch (err) {
+    if (mine === _historyAsked && document.getElementById('taskDrawerModal')?.classList.contains('open')) toast('任务历史没读出来：' + (err?.message || err));  // Local
+  }
 }
 
 export function toggleHistorySelectAll(checked) {

@@ -293,13 +293,19 @@ class AutoShutdownController:
                     need_reschedule_delay = None
                 self._enabled = new_enabled
 
+            called_off, off_err = True, ""  # Local: a shutdown the system would not call off stays on screen
             if need_cancel_os:
-                self._cancel_os_shutdown()
-                self._clear_scheduled_locked()
+                called_off, off_err = self._cancel_os_shutdown()
+                if called_off:
+                    self._clear_scheduled_locked()
+                else:
+                    self._command_error = f"cancel:{off_err}"
             elif need_reschedule_delay is not None:
-                self._cancel_os_shutdown()
-                ok, err = self._schedule_os_shutdown(need_reschedule_delay)
-                if ok:
+                called_off, off_err = self._cancel_os_shutdown()
+                ok, err = self._schedule_os_shutdown(need_reschedule_delay) if called_off else (False, off_err)
+                if not called_off:
+                    self._command_error = f"cancel:{off_err}"
+                elif ok:
                     self._shutdown_at_epoch = float(self._now_fn()) + float(need_reschedule_delay)
                     self._command_error = ""
                 else:
@@ -309,7 +315,9 @@ class AutoShutdownController:
 
             snap = self._snapshot_locked()
 
-        if need_cancel_os:
+        if not called_off:
+            self._log(f"⚠️ 系统没有取消定时关机，电脑仍会关机：{off_err}")
+        elif need_cancel_os:
             self._log("⏹ 已关闭自动关机开关，正在倒计时的定时关机已取消。")
         self._notify(snap)
         return snap
@@ -323,12 +331,15 @@ class AutoShutdownController:
             if disable:
                 self._enabled = False
             ok, err = self._cancel_os_shutdown()
-            self._clear_scheduled_locked()
-            if not ok and was_active:
-                self._command_error = err
+            if ok or not was_active:
+                self._clear_scheduled_locked()
+            else:
+                self._command_error = f"cancel:{err}"
             snap = self._snapshot_locked()
 
-        if was_active:
+        if was_active and not ok:
+            self._log(f"⚠️ 系统没有取消定时关机，电脑仍会关机：{err}")
+        elif was_active:
             if reason == "new_task":
                 self._log("⏹ 检测到新任务加入队列，已自动取消定时关机。")
             elif disable:
@@ -390,7 +401,7 @@ class AutoShutdownController:
             last_failed_title = self._cycle_last_failed_title
             self._reset_cycle_locked()
 
-            if not self._enabled:
+            if not self._enabled or self._countdown_active:  # Local: one is still counting down
                 return None
 
             # Manual stop never triggers auto-shutdown.

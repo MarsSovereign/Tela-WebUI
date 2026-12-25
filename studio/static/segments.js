@@ -2260,11 +2260,12 @@
       if (nonTrivial && !confirm('用这条记录的参数替换当前的多段工程？（当前工程已自动存好，用「切换工程」可以找回）')) return;
       saveDisk();
       const asAsset = (raw) => {
-        const path = String(raw || '').replace(/:(match|max|\d+|\d+x\d+)$/i, '');
+        const [, path, mods] = String(raw || '').match(/^(.*?)((?::(?:match|max|prompt|\d+|\d+x\d+|\d+(?:\.\d+)?mp|w\d+(?:-\d+|,\d+)*))*)$/i);
+        const size = (mods.match(/:(match|max|512|768|1024)(?=:|$)/i)?.[1] || 'match').toLowerCase();
         const low = path.toLowerCase();
         const kind = /\.(mp4|mov|mkv|webm|avi)$/.test(low) ? 'video' : (/\.(wav|mp3|m4a|flac|ogg)$/.test(low) ? 'audio' : 'image');
         const name = path.split(/[\\/]/).pop();
-        return { id: uid(), kind, path, url: '/outputs/uploads/' + name, name, dur: 0, size: 'match', start: 0, end: null };
+        return { id: uid(), kind, path, url: '/outputs/uploads/' + encodeURIComponent(name), name, dur: 0, size, start: 0, end: null };
       };
       const frameOf = (raw) => raw ? asAsset(raw) : null;
       const sub = p.video_submode || 'standard';

@@ -685,7 +685,20 @@ export function _formatRefWithModifiers(it) {
   let out = String(it.path);
   const sz = String(it.sizeMode || '').trim().toLowerCase();
   if (sz === 'match' || sz === 'max') out += ':' + sz;
+  out += String(it.mods || '');
   if (it.promptOnly) out += ':prompt';
+  return out;
+}
+
+/** Local: the other way round, `<path>[:match|:max|:512x512|:0.5mp][:w1-2][:prompt]` -> { path, sizeMode, mods, promptOnly }; what the page has no control for stays in `mods`. */
+export function _parseRefWithModifiers(raw) {
+  const out = { path: String(raw || '').trim(), sizeMode: '', mods: '', promptOnly: false };
+  for (let m; (m = out.path.match(/^(.+):(match|max|prompt|\d+x\d+|\d+(?:\.\d+)?mp|w\d+(?:-\d+|,\d+)*)$/i)); out.path = m[1]) {
+    const mod = m[2].toLowerCase();
+    if (mod === 'prompt') out.promptOnly = true;
+    else if (mod === 'match' || mod === 'max') out.sizeMode = mod;
+    else out.mods = ':' + mod + out.mods;
+  }
   return out;
 }
 
@@ -699,7 +712,10 @@ function _mpRefreshRefGroup(group) {
 export function setRefItemMod(group, idx, field, val) {
   const arr = group === 'vidMulti' ? state.video.multiItems : (group === 'imgRef' ? state.image.refs : state.swap.extraRefs);
   if (!arr || !arr[idx]) return;
-  if (field === 'sizeMode') arr[idx].sizeMode = String(val || '');
+  if (field === 'sizeMode') {
+    arr[idx].sizeMode = String(val || '');
+    if (arr[idx].mods) arr[idx].mods = arr[idx].mods.replace(/:(\d+x\d+|\d+(?:\.\d+)?mp)/gi, '');  // Local: one size only
+  }
   _mpRefreshRefGroup(group);
 }
 
@@ -1180,6 +1196,7 @@ registerActions({
   _refChipOrdHtml,
   _dropDimPill,
   _formatRefWithModifiers,
+  _parseRefWithModifiers,
   setRefItemMod,
   toggleRefPromptOnly,
   getRefCandidatesForInput,

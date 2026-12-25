@@ -415,7 +415,7 @@ class TaskManager:
         self._broadcast({"queue_event": "start", "task_id": item.get("id", ""), "title": title})
         self.log(f"▶ 开始任务：{title} (类型={kind})")
         self.log(f"[调试信息] Python={sys.executable} | 工作目录={app_attr('ROOT_DIR', ROOT_DIR)}")
-        status = "done"
+        status, note = "done", ""
         try:
             res = target_fn(*target_args)
             if self.cancel_flag:
@@ -425,6 +425,7 @@ class TaskManager:
             else:
                 self.last_result = res or {"ok": True}
                 self.log(f"✅ 任务完成：{title}")
+                note = str(res.get("note") or "") if isinstance(res, dict) else ""  # Local: done, but a later step failed
         except RuntimeError as exc:
             status = "canceled" if self.cancel_flag else "failed"
             self.last_error = "任务已手动取消" if self.cancel_flag else str(exc)
@@ -450,7 +451,7 @@ class TaskManager:
         return {
             "status": status,
             "result": self.last_result,
-            "error": self.last_error,
+            "error": self.last_error or note,
             "elapsed_sec": self.elapsed_sec,
             "elapsed_text": fmt_elapsed(self.elapsed_sec),
             "progress_text": self.progress_text,

@@ -1302,7 +1302,7 @@ def _validate_l0_l2_l3_common(
             fix_label="主 LoRA 切回自动",
             fix_patch={"lora": "auto"},
         )
-    elif task_kind in ("video", "swap") and lora_role in ("fl2va", "ref2va") and ckpt_role in ("fl2va", "ref2va") and lora_role != ckpt_role:
+    elif task_kind in ("video", "swap") and lora_fam != "style" and lora_role in ("fl2va", "ref2va") and ckpt_role in ("fl2va", "ref2va") and lora_role != ckpt_role:
         _add_conflict(
             conflicts,
             cid="lora_ckpt_role_mismatch",

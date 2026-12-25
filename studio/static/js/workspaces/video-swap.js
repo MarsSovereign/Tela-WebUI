@@ -1623,6 +1623,7 @@ export async function renderSingleShot(idx) {
   const fPath = String(sh.first_frame || (idx === 0 ? state.video.firstPath : '') || '').trim();
   const lPath = String(sh.last_frame || '').trim();
   const shotRms = Array.isArray(sh.refmod) ? sh.refmod : (sh.refmod ? [String(sh.refmod)] : []);
+  const shotRefs = (Array.isArray(sh.ref) ? sh.ref : [sh.ref]).map(x => String(x || '').trim()).filter(Boolean);
   if (!(sh.prompt || '').trim() && !fPath && !lPath && !shotRms.length) {
     return toast(`请先填写第 ${idx + 1} 镜的提示词或上传首尾帧`);
   }
@@ -1653,7 +1654,16 @@ export async function renderSingleShot(idx) {
     prompt_neg: sh.prompt_neg || basePayload.prompt_neg,
     out_name: basePayload.out_name ? `${basePayload.out_name}_shot${idx + 1}` : '',
   };
-  if (targetSub === 'fl2va' && shotPayload.checkpoint.toLowerCase().includes('ref2v')) {
+  if (shotRefs.length || basePayload.ref_items?.length) {
+    // Local: with reference pictures (its own or the shared ones) it runs as a storyboard of this one shot, which keeps them all
+    const own = { ...(basePayload.shots?.[idx] || { prompt: shotPayload.prompt, seconds: shotPayload.seconds }), chain: false };
+    if (sm !== 'refmod') { if (fPath) own.first_frame = fPath; if (lPath) own.last_frame = lPath; }
+    Object.assign(shotPayload, {
+      video_submode: 'shots', shots: [own], shots_follow_first: true, ref_items: basePayload.ref_items || [],
+      prompt: '', first_frame: '', last_frame: '', ref_image: '', refmods: basePayload.refmods || [],
+    });
+  }
+  if (shotPayload.video_submode === 'fl2va' && shotPayload.checkpoint.toLowerCase().includes('ref2v')) {
     shotPayload.checkpoint = 'auto';
   }
   try {

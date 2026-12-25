@@ -668,7 +668,8 @@ export function renderAutoShutdownUi() {
   const bannerTxt = document.getElementById('autoShutdownBannerTxt');
   if (banner) banner.classList?.toggle('hidden', !snap.countdown_active);
   if (bannerTxt && snap.countdown_active) {
-    bannerTxt.textContent = `⚠️ 队列任务已完成，系统将在 ${rem} 秒后自动关机`;
+    bannerTxt.textContent = `⚠️ 队列任务已完成，系统将在 ${rem} 秒后自动关机`
+      + (snap.cancel_error ? `（取消没成功，电脑仍会关机：${snap.cancel_error}）` : '');  // Local
   }
 }
 
@@ -681,6 +682,7 @@ export function applyAutoShutdownSnapshot(snap) {
     remaining_sec: Math.max(0, Number(snap.remaining_sec) || 0),
     shutdown_at_epoch: snap.shutdown_at_epoch ?? null,
     reason: String(snap.reason || ''),
+    cancel_error: String(snap.command_error || '').startsWith('cancel:') ? String(snap.command_error).slice(7) || '未知原因' : '',  // Local
   };
   if (autoShutdownSnap.countdown_active && typeof setInterval === 'function') {
     if (!_autoShutdownTimer) {
@@ -743,7 +745,8 @@ export async function toggleAutoShutdown(enabled) {
       body: JSON.stringify({ enabled: !!enabled, delay_sec: delaySec }),
     });
     applyAutoShutdownSnapshot(res?.auto_shutdown || res || { enabled: !!enabled, delay_sec: delaySec, countdown_active: false, remaining_sec: 0 });
-    toast(enabled ? '已开启完成后自动关机' : '已关闭完成后自动关机');
+    toast(autoShutdownSnap?.cancel_error ? '取消没成功，电脑仍会关机：' + autoShutdownSnap.cancel_error  // Local
+      : enabled ? '已开启完成后自动关机' : '已关闭完成后自动关机');
   } catch (err) {
     toast(err.message || '设置失败');
     renderAutoShutdownUi();
@@ -775,7 +778,7 @@ export async function cancelAutoShutdown() {
       body: JSON.stringify({ disable: true }),
     });
     applyAutoShutdownSnapshot(res?.auto_shutdown || { ...(autoShutdownSnap || {}), enabled: false, countdown_active: false, remaining_sec: 0 });
-    toast('已取消关机');
+    toast(autoShutdownSnap?.cancel_error ? '取消没成功，电脑仍会关机：' + autoShutdownSnap.cancel_error : '已取消关机');  // Local
   } catch (err) {
     toast(err.message || '取消失败');
   }

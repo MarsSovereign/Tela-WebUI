@@ -89,7 +89,7 @@ from studio.schemas import (
 from studio.services.auto_shutdown import AUTO_SHUTDOWN
 from studio.services.comfy_llm import _ensure_upload_path, _llm_configured
 from studio.services.completion_notify import COMPLETION_NOTIFY
-from studio.task_queue import extract_video_last_frame, outputs_url, resolve_out_path
+from studio.task_queue import extract_video_last_frame, outputs_url, resolve_out_path, url_of_rel
 
 
 # ==============================================================================
@@ -1422,7 +1422,7 @@ def list_gallery_items(
 ) -> dict[str, Any]:
     out_dir = Path(app_attr("OUTPUT_DIR", OUTPUT_DIR))
     want = (kind or "").strip().lower()
-    per_kind_limit = max(1, min(500, int(limit))) if limit and int(limit) > 0 else 500
+    per_kind_limit = int(limit) if limit and int(limit) > 0 else None  # Local: every work is listed, not the newest 500
     stars_map = _load_gallery_stars()
     hist_elapsed = _history_elapsed_lookup()
     fmt_fn = app_attr("fmt_elapsed", fmt_elapsed)
@@ -1439,6 +1439,8 @@ def list_gallery_items(
             if not p.is_file() or p.suffix.lower() not in (".png", ".jpg", ".webp", ".mp4"):
                 continue
             if p.name.endswith("_orig_ref.mp4") or _SEG_TMP_RE.search(p.name):
+                continue
+            if item_kind in ("video", "swap") and p.suffix.lower() != ".mp4":  # Local: a picture is no video
                 continue
             try:
                 p_resolved = p.resolve()
@@ -1498,7 +1500,7 @@ def list_gallery_items(
                 g_aspect = str(params_meta.get("aspect") or ("9:16" if item_kind == "image" else "16:9"))
                 g_orient = "portrait" if g_aspect in ("9:16", "3:4") else ("square" if g_aspect == "1:1" else "landscape")
             st_stat = p.stat()
-            item_url = f"/outputs/{folder}/{rel_posix}"
+            item_url = url_of_rel(f"{folder}/{rel_posix}")
             created_iso = str(
                 meta_obj.get("created_at")
                 or datetime.datetime.fromtimestamp(st_stat.st_mtime).isoformat(timespec="seconds")
@@ -1510,7 +1512,7 @@ def list_gallery_items(
                 "path": str(p),
                 "url": item_url,
                 "thumb_url": _thumb_url_for_output(item_url, width=360, version=int(st_stat.st_mtime)),
-                "orig_url": (f"/outputs/{folder}/{sub}{orig_pair.name}" if orig_pair.is_file()
+                "orig_url": (url_of_rel(f"{folder}/{sub}{orig_pair.name}") if orig_pair.is_file()
                              else _lx.upscale_source_url(item_kind, params_meta, app_attr("OUTPUT_DIR", OUTPUT_DIR))),  # Local
                 "mtime": st_stat.st_mtime,
                 "time_str": datetime.datetime.fromtimestamp(st_stat.st_mtime).strftime("%m-%d %H:%M"),
@@ -1528,7 +1530,6 @@ def list_gallery_items(
         folder_items.sort(key=lambda x: x["mtime"], reverse=True)
         items.extend(folder_items[:per_kind_limit])
     items.sort(key=lambda x: x["mtime"], reverse=True)
-    items = items[:500]
     total = len(items)
     if page >= 1 and page_size >= 1:
         ps = max(1, min(100, int(page_size)))

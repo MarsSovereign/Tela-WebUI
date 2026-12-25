@@ -21,6 +21,7 @@ import threading
 import time
 from typing import Any, Callable
 import uuid
+from urllib.parse import unquote
 
 KIND_TO_FOLDER: dict[str, str] = {
     "image": "images",
@@ -170,6 +171,11 @@ def resolve_out_path(base_dir: Path, raw_name: str, auto_name: str, ext: str) ->
     return candidate
 
 
+def url_of_rel(rel: str) -> str:
+    """Local: ``/outputs/...`` for a path below outputs/; ``%``, ``#`` and ``?`` in a name would end or change the address."""
+    return "/outputs/" + rel.replace("%", "%25").replace("#", "%23").replace("?", "%3F")
+
+
 def outputs_url(out_path: Path, output_dir: Path) -> str:
     """Return ``/outputs/<relative-posix-path>`` if ``out_path`` is inside ``output_dir``, else ``""``."""
     try:
@@ -178,7 +184,7 @@ def outputs_url(out_path: Path, output_dir: Path) -> str:
         return ""
     if not rel or rel == ".":
         return ""
-    return "/outputs/" + rel
+    return url_of_rel(rel)
 
 
 # ==============================================================================
@@ -386,7 +392,10 @@ class TaskHistoryStore:
             self._items.insert(0, cleaned)
             if len(self._items) > self.max_items:
                 self._items = self._items[: self.max_items]
-            self._save_locked()
+            try:
+                self._save_locked()
+            except OSError as exc:  # Local: a history file that cannot be written must not stop the queue
+                print(f"[queue] 任务历史没写进磁盘（这一项仍在列表里，下次写入时补上）：{exc}", flush=True)
 
     def list_items(
         self,
@@ -660,7 +669,7 @@ class BatchQueueController:
             folder = KIND_TO_FOLDER.get(str(item.get("kind") or ""), "")
             prefix = f"/outputs/{folder}/" if folder else "/outputs/"
             if result_url.startswith(prefix):
-                output_rel = result_url[len(prefix) :]
+                output_rel = unquote(result_url[len(prefix) :])
         if not output_name and output_rel:
             output_name = Path(output_rel).name
         if not output_rel and output_name:
@@ -986,6 +995,7 @@ __all__ = [
     "clean_out_rel",
     "resolve_out_path",
     "outputs_url",
+    "url_of_rel",
     "_read_png_dimensions",
     "extract_video_last_frame",
     "expand_batch_seeds",

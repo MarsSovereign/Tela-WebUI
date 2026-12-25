@@ -859,7 +859,8 @@ def upscale_source_url(kind, params, output_dir) -> str:
         rel = p.resolve().relative_to(_P(output_dir).resolve()).as_posix()
     except (ValueError, OSError):
         return ""
-    return "/outputs/" + rel if rel and rel != "." else ""
+    from studio.task_queue import url_of_rel
+    return url_of_rel(rel) if rel and rel != "." else ""
 
 
 def latent_split_sizes(req, target_size: str) -> tuple[str, str]:

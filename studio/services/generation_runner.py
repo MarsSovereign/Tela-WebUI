@@ -538,17 +538,30 @@ def _execute_planned_tela_cmds(
     post_upscale_cmd = plan.get("post_upscale_cmd") or []
     stage2_tmp_p = Path(plan["stage2_tmp_path"]) if (post_upscale_cmd and plan.get("stage2_tmp_path")) else None
     rc = -1
+    made = lambda p: p.is_file() and p.stat().st_size > 0  # noqa: E731  Local: an empty file is no result
     try:
         if post_upscale_cmd and stage2_tmp_p is not None:
             if stage1_log and tasks is not None:
                 tasks.log(stage1_log)
             rc = tasks.run_cmd(plan["cmd"], env=runtime_env, capture_tela_hud=True)
-            if rc == 0 and stage2_tmp_p.is_file():
+            if rc == 0 and made(stage2_tmp_p):
                 if stage2_log and tasks is not None:
                     tasks.log(stage2_log)
                 rc = tasks.run_cmd(post_upscale_cmd, env=runtime_env, capture_tela_hud=True)
+                if (rc != 0 or not made(tela_out_path)) and not getattr(tasks, "cancel_flag", False):
+                    # Local: the enlarging pass failed -> the finished first pass is the result
+                    why = (tasks.last_tela_error() if rc != 0 and hasattr(tasks, "last_tela_error") else "") or "没有输出文件"
+                    plan["kept_first"] = f"超分没成功，已保留第一遍成片。原因：{why}"
+                    tasks.log(f"⚠ {plan['kept_first']}")
+                    tela_out_path.unlink(missing_ok=True)
+                    _finalize_render_out_path(stage2_tmp_p, out_path, True)
+                    if isinstance(plan.get("effective"), dict):
+                        plan["effective"].update(upscaler="", upscaler_family="")
+                    return 0
         else:
             rc = tasks.run_cmd(plan["cmd"], env=runtime_env, capture_tela_hud=True)
+        if rc == 0 and tela_out_path.is_file() and not made(tela_out_path):  # Local
+            tela_out_path.unlink(missing_ok=True)
         if rc == 0:
             _finalize_render_out_path(tela_out_path, out_path, is_staged)
     finally:
@@ -1096,6 +1109,8 @@ def _worker_gen_video(
     }
     if meta_extra.get("split_clips"):
         res_vid["split_clips"] = meta_extra["split_clips"]
+    if plan.get("kept_first"):  # Local
+        res_vid["note"] = plan["kept_first"]
     app_attr("_record_last_run", _record_last_run)(
         "video",
         checkpoint=effective_ckpt,
@@ -1458,6 +1473,7 @@ def _worker_gen_swap(
         "output_rel": out_rel,
         "size": actual_size,
         "seed": actual_seed,
+        **({"note": plan["kept_first"]} if plan.get("kept_first") else {}),  # Local
     }
 
 
@@ -1709,6 +1725,8 @@ def _enqueue_render_batch(
             raise HTTPException(status_code=400, detail="；".join(readiness["reasons"]))
     orig_requested_seed = int(req.seed if req.seed is not None else -1)
     seeds = expand_batch_seeds(orig_requested_seed, int(req.batch_count or 1), str(req.batch_seed_mode or "random"))
+    # Local: what a rerun / refill gets is this item's own seed, not the first one's (random stays random)
+    own_seeds = seeds if orig_requested_seed >= 0 else [orig_requested_seed] * len(seeds)
     total = len(seeds)
     batch_group = uuid.uuid4().hex[:8] if total > 1 else ""
     base_title = _render_task_base_title(kind, req)
@@ -1734,7 +1752,7 @@ def _enqueue_render_batch(
                 "batch_seed_mode": req.batch_seed_mode,
             },
         )
-        reuse_params = {**item_req.model_dump(mode="json"), "seed": orig_requested_seed}
+        reuse_params = {**item_req.model_dump(mode="json"), "seed": own_seeds[idx - 1]}
         title = base_title
         if total > 1:
             seed_tag = f"seed={actual_seed}"
@@ -1743,7 +1761,7 @@ def _enqueue_render_batch(
             "kind": kind,
             "title": title,
             "target_fn": worker_fn,
-            "target_args": (item_req, cfg, doc, orig_requested_seed),
+            "target_args": (item_req, cfg, doc, own_seeds[idx - 1]),
             "params": reuse_params,
             "prompt": prompt_preview,
             "out_name": str(item_req.out_name or ""),

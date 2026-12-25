@@ -6490,5 +6490,16 @@
   "警告是设计来防呆用的，而且很可能会误报，高手请关闭。不影响出片。": "Warnings are there to catch beginner mistakes and are often false alarms. Experienced users should turn them off. Rendering is not affected.",
   "警告是设计来防呆用的": "Warnings are there to catch beginner mistakes",
   "而且很可能会误报": "and are often false alarms",
-  "高手请关闭": "experienced users should turn them off"
+  "高手请关闭": "experienced users should turn them off",
+  "取消没成功": "Could not be called off",
+  "电脑仍会关机": "the computer will still shut down",
+  "未知原因": "unknown reason",
+  "任务历史没读出来": "The task history could not be read",
+  "系统没有取消定时关机": "The system did not call off the shutdown",
+  "超分没成功": "Upscaling failed",
+  "已保留第一遍成片": "the finished first pass was kept",
+  "没有输出文件": "no output file",
+  "任务历史没写进磁盘": "The task history was not written to disk",
+  "这一项仍在列表里": "this item is still in the list",
+  "下次写入时补上": "it is saved with the next write"
 }

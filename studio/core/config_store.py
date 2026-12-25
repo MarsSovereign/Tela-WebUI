@@ -414,6 +414,10 @@ def _tela_runtime_env(cfg: dict[str, Any]) -> dict[str, str]:
         env["COMFYUI_MODELS"] = _lx._comfy_models_dir(cfg)
     if cfg.get("models_dir"):
         env["TELA_MODELS"] = str(cfg["models_dir"])
+    from studio.core.hardware_doctor import find_tool  # Local: tela uses the ffmpeg the WebUI found
+    for var, tool in (("TELA_FFMPEG", "ffmpeg"), ("TELA_FFPROBE", "ffprobe")):
+        if not os.environ.get(var) and (found := app_attr("find_tool", find_tool)(tool)):
+            env[var] = str(found)
     vcodec = str(cfg.get("video_codec") or "libx264").strip().lower()  # Local: tela 0.5.24 NVENC output
     if vcodec in ("auto", "h264_nvenc"):
         env["TELA_VIDEO_CODEC"] = vcodec

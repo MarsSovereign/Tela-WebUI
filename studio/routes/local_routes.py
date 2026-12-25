@@ -421,10 +421,10 @@ def api_compare_export(req: CompareExportReq) -> dict[str, Any]:
     if is_img:
         cmd += ["-frames:v", "1"]
     else:
-        if mb.get("has_audio"):  # the result's sound first, else the source's
-            cmd += ["-map", "1:a:0", "-c:a", "aac", "-b:a", "192k"]
-        elif probe_media_file(a).get("has_audio"):
-            cmd += ["-map", "0:a:0", "-c:a", "aac", "-b:a", "192k"]
+        n = 1 if mb.get("has_audio") else 0 if probe_media_file(a).get("has_audio") else None  # the result's sound first, else the source's
+        if n is not None:  # a sound shorter than the picture goes on silent, so -shortest cuts at the picture
+            cmd[cmd.index(graph)] = f"{graph};[{n}:a:0]apad[s]"
+            cmd += ["-map", "[s]", "-c:a", "aac", "-b:a", "192k"]
         cmd += ["-shortest", "-c:v", "libx264", "-crf", "16", "-preset", "fast", "-pix_fmt", "yuv420p",
                 "-movflags", "+faststart"]
     proc = subprocess.run([*cmd, str(out)], capture_output=True, timeout=1800,
