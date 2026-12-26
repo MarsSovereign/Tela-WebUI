@@ -3,7 +3,7 @@
 **在自己的显卡上拍长片：像剪故事板一样分叉、重拍、接着往下拍。**
 [tela](https://github.com/sfumato-ai/tela) 的网页界面，本地出 AI 视频、配音、生图、超分。不用连线拖节点，填好参数点一下就出片。
 
-[![tela 0.5.26](https://img.shields.io/badge/tela-0.5.26-10B981)](https://github.com/sfumato-ai/tela/releases)
+[![tela 0.6.1](https://img.shields.io/badge/tela-0.6.1-10B981)](https://github.com/sfumato-ai/tela/releases)
 [![最新版本](https://img.shields.io/github/v/release/MarsSovereign/Tela-WebUI?label=版本&color=2563EB)](https://github.com/MarsSovereign/Tela-WebUI/releases)
 [![语言](https://img.shields.io/badge/界面-简体%20|%20繁體%20|%20EN-blue)](#多语言)
 [![Stars](https://img.shields.io/github/stars/MarsSovereign/Tela-WebUI?style=social)](https://github.com/MarsSovereign/Tela-WebUI)
@@ -101,7 +101,7 @@
 - **磁盘空间**：预留 40GB 以上空间放模型（4-bit Qwen3-VL 与 Viggle INT4 体积均减半，且支持只读复用 ComfyUI 目录已有模型）。
 - **系统内存**：物理内存不超过 32GB 的电脑，建议把 Windows 虚拟内存设为 45GB–65GB（放在固态硬盘上），界面会自动读取本机真实可用提交内存给出防爆提醒。
 - **Python**：Python 3.9 以上。没装也没关系，首次启动会自动下载免安装版 Python 3.12。
-- **Tela 引擎**：到 [tela Releases](https://github.com/sfumato-ai/tela/releases) 下载 `tela-windows-x86_64-cu134.zip`（CUDA 13+ 驱动）或 `tela-windows-x86_64-cu128.zip` 并解压。最佳兼容 **tela v0.5.26**（通过严格 L0 版本门禁向后兼容 `v0.5.1+`）。
+- **Tela 引擎**：到 [tela Releases](https://github.com/sfumato-ai/tela/releases) 下载 `tela-windows-x86_64-cu134.zip`（CUDA 13+ 驱动）或 `tela-windows-x86_64-cu128.zip` 并解压。最佳兼容 **tela v0.6.1**（通过严格 L0 版本门禁向后兼容 `v0.5.1+`）。
 
 ## 安装
 

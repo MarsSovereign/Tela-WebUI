@@ -3,7 +3,7 @@
 **Shoot long videos on your own GPU: branch, reshoot and keep going, like working on a storyboard.**
 A web interface for [tela](https://github.com/sfumato-ai/tela) that makes AI video with sound, images and upscales locally. No node graphs: fill in the settings and press Generate.
 
-[![tela 0.5.26](https://img.shields.io/badge/tela-0.5.26-10B981)](https://github.com/sfumato-ai/tela/releases)
+[![tela 0.6.1](https://img.shields.io/badge/tela-0.6.1-10B981)](https://github.com/sfumato-ai/tela/releases)
 [![Release](https://img.shields.io/github/v/release/MarsSovereign/Tela-WebUI?label=release&color=2563EB)](https://github.com/MarsSovereign/Tela-WebUI/releases)
 [![Language](https://img.shields.io/badge/UI-EN%20|%20简体%20|%20繁體-blue)](#languages)
 [![Stars](https://img.shields.io/github/stars/MarsSovereign/Tela-WebUI?style=social)](https://github.com/MarsSovereign/Tela-WebUI)
@@ -101,7 +101,7 @@ Click **简体**, **繁體** or **EN** in the top bar. It switches at once and i
 - **Disk Space**: 40 GB+ free space for models (4-bit Qwen3-VL & Viggle INT4 cut footprint roughly in half; existing ComfyUI models can be reused read-only via zero-space discovery in **Settings** / **Models**).
 - **System Memory**: On machines with 32 GB RAM or less, set a 45–65 GB Windows page file on SSD. The UI reads the real available commit memory and VRAM for live OOM protection.
 - **Python**: Python 3.9+ (portable Python 3.12 is downloaded automatically on first launch if missing).
-- **Tela Engine**: Download `tela-windows-x86_64-cu134.zip` (CUDA 13+ drivers) or `tela-windows-x86_64-cu128.zip` from [tela Releases](https://github.com/sfumato-ai/tela/releases) and extract it. Best compatible with **tela v0.5.26** (backward compatible with `v0.5.1+` via automatic L0 version gating).
+- **Tela Engine**: Download `tela-windows-x86_64-cu134.zip` (CUDA 13+ drivers) or `tela-windows-x86_64-cu128.zip` from [tela Releases](https://github.com/sfumato-ai/tela/releases) and extract it. Best compatible with **tela v0.6.1** (backward compatible with `v0.5.1+` via automatic L0 version gating).
 
 ## Installation
 
