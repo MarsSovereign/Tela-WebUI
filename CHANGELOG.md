@@ -7,17 +7,23 @@ The history of upstream Tela Studio up to v0.5.1, which this fork is built on, i
 
 ---
 
-## Unreleased
+## 2026.12.30
 
 ### New
 - **Hide all warnings**: a new switch under Settings → MCP & appearance stops showing parameter and VRAM warnings. Rendering is not affected, and a missing model is still reported.
 
 ### Changed
-- **tela 0.6.3**: best compatible version (Mie-Tela runtime updated too). Videos with a variable frame rate (phones, screen recordings) are read correctly, large ones need less memory, and EverWorld-Omni loads.
-- **Since tela 0.6.1**: RelayVSR no longer drops the last frames when a clip's sound is shorter than its picture (tela#527), and H3-Image with a reference picture works with the latent second pass (tela#549); both verified. The same seed gives a slightly different picture than on 0.5.26.
+- **Works with tela 0.6.3** (recommended): videos with a variable frame rate (phones, screen recordings) are read correctly, large ones need less memory, and the EverWorld-Omni model loads.
+- Since tela 0.6.1: RelayVSR no longer drops the last frames when a clip's sound is shorter than its picture, and H3-Image with a reference picture works with the latent second pass. The same seed gives a slightly different picture than on 0.5.26.
 
 ### Fixed
-- 多段 no longer warns about the 22-second limit and || splits because of the film's total length. The pre-run check, VRAM estimate included, now looks at the longest segment, and only warns when a single segment is over 22 seconds, naming it.
+- **A failed enlarging pass keeps the finished first pass**, with the reason on the task card, so nothing has to be rendered again.
+- 多段 no longer warns about the 22-second limit because of the film's total length; it looks at the longest segment only.
+- 多段: reference sizes 512 / 768 / 1024 work again.
+- The gallery lists every work instead of the newest 500, and names with # or % open.
+- A task history that cannot be written to disk no longer stops the queue.
+- When calling off an automatic shutdown fails, the warning stays on screen instead of saying it was cancelled.
+- Refilling settings from the history brings back reference sizes and a storyboard's references.
 
 ## 2026.12.21
 
